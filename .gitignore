@@ -1,1 +1,5 @@
 *.mat
+
+# still need these
+!"Matlab code/Utilities/Offline/Clustering Utilities/hardHistNew.mat"
+!"Matlab code/Utilities/Offline/Clustering Utilities/MyColormaps.mat"
