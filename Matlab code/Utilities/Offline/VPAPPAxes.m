@@ -220,6 +220,9 @@ for session = 1%:nr_sessions
     end
     savefile = ['./Results/' saveDir filesep 'session_' num2str(session) '_out.mat'];
     save(savefile, 'StructData', 'vars','Clusters', 'Matrix', 'Library', 'na_timestamps', '-v7.3');
+
+    % Added 9-17-2025 by Hadent to make reading data easier
+    writetable(idx_details, ['./Results/' saveDir filesep 'Cluster_detail_results.csv'])
     
     runPlotsNoChangepoints % run plots on this session
     saveas(hFig,['Results/' saveDir filesep 'session_' num2str(session) '_thresh'],'png');
