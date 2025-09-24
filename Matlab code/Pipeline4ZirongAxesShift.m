@@ -88,11 +88,11 @@ end
 
 % [motcampairedstruct] = PairVidMotJT(extractedcsv, extractedledcsv, importedcsv,pairlist)
 [motcamledpairedstruct] = PairVidMotLEDJTZirong(extractedcsv, importedcsv, pairlist)
-save('motcamledpairedstruct');
+save('motcamledpairedstruct', '-v3.7');
 %% Acc Quality check
 
 [pairedextractedacced]=AccCounter(motcamledpairedstruct)  %calculates data loss from motion sensor
-save('pairedextractedacced');
+save('pairedextractedacced', '-v3.7');
 %% Plot acc/gyro and quality check data
 figure(1);
 PlotMotionJT(pairedextractedacced,3); %plot both acc and gyro.  Add data loss plot next

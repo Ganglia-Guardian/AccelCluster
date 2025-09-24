@@ -76,4 +76,4 @@ for k = 1:numel(f) % Added by Hadent to make it work with csv with strings
     end
 
 %save into folder
-save(savedname,'importedcsv');
+save(savedname,'importedcsv', '-v3.7');
