@@ -9,3 +9,10 @@ def importCSVs(data: Path) -> list[pd.DataFrame]:
     imported_dfs = []
     for f in csvs:
        imported_dfs.append(pd.read_csv(f))
+    return imported_dfs
+
+
+if __name__ == "__main__": 
+    print(importCSVs(Path("../")))
+
+
