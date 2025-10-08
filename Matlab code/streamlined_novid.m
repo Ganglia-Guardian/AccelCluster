@@ -42,8 +42,9 @@ end
 
 % Added by Hadent because Wired 3D Arena is not implemented completely
 % 10/7/2025
+cont = 0;
 if arena == 2 && method == 1
-    cont = 0;
+    
     while cont ~= 1 && cont ~= 2
         cont = input("You chose 3D Area and Wired. Are you sure? The axes for this combination is not usually used. (1 - yes / 2 - no) > ");
     end

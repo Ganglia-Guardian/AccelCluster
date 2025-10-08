@@ -22,10 +22,14 @@ labels = {'x GA', 'y', 'gyr y', 'log(TotAccelBA)'};% for Zirong`s data
     %load(filename, 'data','var');
     
 %%     % define functions
-    StructData.func{1,1} = data.accel.y_GA * -1; % feature 1 - anterior-posterior x-axis from accelerometer % for Zirong`s data
-    StructData.func{1,2} = data.accel.x * -1; % feature 2 - dorsal-ventral Y-axis from accelerometer
-    StructData.func{1,3} = data.gyro.x * -1; % feature 3 - y axis from gyroscope 
+    StructData.func{1,1} = data.accel.x_GA * -1; % feature 1 - anterior-posterior (positive is posterior)
+    StructData.func{1,2} = data.accel.z * -1; % feature 2 - dorsal-ventral (positive is ventral)
+    StructData.func{1,3} = data.gyro.z * -1; % feature 3 - y axis from gyroscope (transformed to z axis on wireless)
     StructData.func{1,4} = log(data.accel.totAccelBA); % feature 4 
+    %StructData.func{1,1} = data.accel.y_GA * -1; % feature 1 - anterior-posterior x-axis from accelerometer % for Zirong`s data
+    %StructData.func{1,2} = data.accel.x * -1; % feature 2 - dorsal-ventral Y-axis from accelerometer
+    %StructData.func{1,3} = data.gyro.x * -1; % feature 3 - y axis from gyroscope 
+    %StructData.func{1,4} = log(data.accel.totAccelBA); % feature 4 
     StructData.logflag = [0 0 0 1]; % Flag for log feature
     
 
