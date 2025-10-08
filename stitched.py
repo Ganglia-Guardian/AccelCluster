@@ -166,6 +166,7 @@ def find_harp_motion_files(root_dir, subdir_order):
             ):
                 harp_pair = [file, directory.name]
                 harp_files.append(harp_pair)
+
     
     print(harp_files)
     #print(sorted(harp_files))
@@ -364,14 +365,14 @@ def clean_trunc_motion_data(motion_data: pd.DataFrame, window_size: int = 60, pe
     Clean motion data by removing windows with high loss percentages and interpolate NaNs.
     
     Parameters:
-    - motion_data: pd.DataFrame, raw motion data (numeric values, 13 columns)
+    - motion_data: pd.DataFrame, raw motion data (numeric values, 13+ columns)
     - window_size: int, number of rows per group (typically 60)
     - percentage_cutoff: float, threshold for acceptable NaN percentage per group
 
     Returns:
     - cleaned_data: pd.DataFrame, with bad windows removed and missing values interpolated
     """
-
+    
     num_rows = len(motion_data)
     num_groups = num_rows // window_size
     loss_percentages = []
@@ -395,27 +396,29 @@ def clean_trunc_motion_data(motion_data: pd.DataFrame, window_size: int = 60, pe
         end_idx = start_idx + window_size
         group = motion_data.iloc[start_idx:end_idx]
 
-        # Step 1: compute loss %
         rows_with_nan = group.isna().any(axis=1)
         num_real = (~rows_with_nan).sum()
         loss_pct = 100 * (1 - num_real / window_size)
         loss_percentages.append(loss_pct)
 
-        # Step 2: filter
         if loss_pct <= percentage_cutoff:
             cleaned_rows.append(group)
         else:
-            timestamps = group.iloc[:, 2].tolist()  # all 60 timestamps from column 3 (index 2)
+            timestamps = group.iloc[:, 2].tolist()  # column 3 (index 2)
             na_timestamps.extend(timestamps)
 
     if not cleaned_rows:
-        return pd.DataFrame(columns=motion_data.columns)  # return empty frame if all removed
+        return pd.DataFrame(columns=motion_data.columns)  # empty frame if all removed
 
     cleaned_data = pd.concat(cleaned_rows).reset_index(drop=True)
 
-    # Step 3: Interpolate and round columns 4-12 (index 3 to 11)
+    # Step 3: Interpolate columns 4-12 (index 3:12) linearly
     cleaned_data.iloc[:, 3:12] = cleaned_data.iloc[:, 3:12].interpolate(method='linear', axis=0)
     cleaned_data.iloc[:, 3:12] = cleaned_data.iloc[:, 3:12].round()
+
+    # Step 4: Forward-fill the 14th column (index 13)
+    if cleaned_data.shape[1] > 13:  # make sure 14th column exists
+        cleaned_data.iloc[:, 13] = cleaned_data.iloc[:, 13].ffill()
 
     return pd.DataFrame(na_timestamps, columns=["timestamp"]), cleaned_data
 
