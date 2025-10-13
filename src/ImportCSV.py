@@ -31,7 +31,7 @@ def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
     the data in registers 35 and 37 appears to be meaningful to only different experiments
     """
     reg34 = reg_df[reg_df['RegisterAddress'] == 34]
-    reg34.columns = ["Command", "RegisterAddress", "TimeStamp", 
+    reg34.columns = ["Command", "RegisterAddress", "Timestamp", 
                      "Acc_X", "Acc_Y", "Acc_Z",
                      "Gyro_X", "Gyro_Y", "Gyro_Z", 
                      "Mag_X", "Mag_Y", "Mag_Z", 
@@ -42,10 +42,26 @@ def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
 
     return reg34
 
+def timestampConversion(df: pd.DataFrame) -> pd.DataFrame: 
+    """
+    convert from the CPU cycles to the actual tiemstamp
+
+    Note: This doesn't look right, dividing by billion is a little absurd,
+    there's a decent chance that I am dividing the wrong thing but I kind of doubt it as there
+    is *no* other column in the CSV that woudl be even reasonable to divide by that number
+    """
+    print(df)
+    df = df.dropna()
+    df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())/1e9
+    return df
 
 if __name__ == "__main__": 
-
     #example usage
     imported_dfs = importCSVs(Path("./Data"))
-    processed_dfs = [df.pipe(filterCSV).pipe(packToDf) for df in imported_dfs]
+    processed_dfs = [df
+                     .pipe(filterCSV)
+                     .pipe(packToDf)
+                     .pipe(timestampConversion) 
+                     for df in imported_dfs]
+
     print(processed_dfs)
