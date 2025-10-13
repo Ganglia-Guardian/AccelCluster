@@ -1,5 +1,3 @@
-#Want to import the CSVs and process into meaningful struct data.
-
 import types
 from pathlib import Path
 import pandas as pd
@@ -26,24 +24,23 @@ def filterCSV(df: pd.DataFrame) -> pd.DataFrame:
 
 def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
     """
-    Take the raw register dataframe and pack into a quantitatively meaningful physical dataframe
+    Take the raw register dataframe and pack into a quantitatively meaningful physical dataframe. 
 
-    Note: lots of magic numbers, I can't source what each field means outside of the matlab code
+
+    Note: lots of magic numbers, I can't source what each field means outside of the matlab code, Also
+    the data in registers 35 and 37 appears to be meaningful to only different experiments
     """
-    truncmotion_data = pd.DataFrame(columns=["truncmotion_data"])
     reg34 = reg_df[reg_df['RegisterAddress'] == 34]
+    reg34.columns = ["Command", "RegisterAddress", "TimeStamp", 
+                     "Acc_X", "Acc_Y", "Acc_Z",
+                     "Gyro_X", "Gyro_Y", "Gyro_Z", 
+                     "Mag_X", "Mag_Y", "Mag_Z", 
+                     "MotionCounter"]
 
-    #suddenly rethinking my approach here, .copy() is probably just not that effecient, so I'll probably just label the columns in 
-    #reg34, then return a tuple of reg34, reg35, and reg37
-    acc_data = reg34.iloc[:, [4,5,6]].copy()
-    acc_data.columns=["acc_x", "acc_y", "acc_z"]
+    reg35 = reg_df[reg_df['RegisterAddress'] == 35]
+    reg37 = reg_df[reg_df['RegisterAddress'] == 37]
 
-    gyro_data = pd.DataFrame(columns=["gyro_x", "gyro_y", "gyro_z"])
-    mag_data = pd.DataFrame(columns=["mag_x", "mag_y", "mag_z"])
-    counter_time_data = pd.DataFrame(columns=["motion_time", "timestamp"])
-    print(acc_data, gyro_data, mag_data, counter_time_data)
-    return 
-    #the other variables in the original matlab structg come from regs 35 and 37 I am unsure how they are indexed, leaving out for now
+    return reg34
 
 
 if __name__ == "__main__": 
