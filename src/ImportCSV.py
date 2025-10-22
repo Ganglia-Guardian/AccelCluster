@@ -52,7 +52,12 @@ def timestampConversion(df: pd.DataFrame) -> pd.DataFrame:
     """
     print(df)
     df = df.dropna()
-    df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())/1e9
+    # I'm going to make a descicion here and say move forward without dividing. The timesteps
+    # in the raw files are ~ 0.005s apart, as expected if the units were seconds, further the final number
+    # in the Timestamp column comes out to a little under 4 hours, which is almost exactly what we expect
+    # df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())/1e9
+
+    df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())
     return df
 
 if __name__ == "__main__": 
@@ -63,5 +68,6 @@ if __name__ == "__main__":
                      .pipe(packToDf)
                      .pipe(timestampConversion) 
                      for df in imported_dfs]
-
+    times = processed_dfs[0][["Timestamp"]].diff().mean()
+    print(times)
     print(processed_dfs)
