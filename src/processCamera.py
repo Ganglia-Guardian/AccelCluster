@@ -10,7 +10,7 @@ import pandas as pd
 
 from ImportCSV import *
 
-def processForOverlay(video: Path):
+def preprocessForOverlay(video: Path) -> Path:
     """
     Partition the video down to 30 minutes and downsample fps of video
 
@@ -19,24 +19,35 @@ def processForOverlay(video: Path):
     path_str = str(video.resolve())
     output_str = f"copy_{path_str}"
     
-    ffmpeg_command = f"ffmpeg -i {path_str} -ss 00:00:00 -to 00:10:00 -filter:v fps=10 -c copy {output_str}"
+    ffmpeg_command = f"ffmpeg -i {path_str} -ss 00:00:00 -to 00:30:00 -filter:v fps=10 -c copy {output_str}"
     subprocess.run(shlex.split(ffmpeg_command))
 
     #check that the file exists
     output_path = Path(output_str)
     assert output_path.exists()
 
+    return output_path
 
+def splitToFrames(video: Path, output_path: Path = Path("./Data/Frames/")):
+    """
+    Split video into individual jpg frames to make processing easier
 
-def overlayOnVideo(df: pd.DataFrame, video: Path):
+    time intensive, do not repeat if able
+    """
+    path_str = str(video.resolve())
+    output_path.mkdir(Parents=True, exist_ok=True)
+    ffmpeg_command = f"ffmpeg -i {path_str} -r 1/1 $filename%03d.jpg"
+
+def overlayOnFrames(df: pd.DataFrame, video: Path):
     """
     Want to verify that the IMU and video are on the same track, overlaying the arrows of the IMU on the video itself would do the trick I think
      
     """
     # The video is at 30fps for 4 hours, thats 432000 frames
     # the IMU is sampled at 200hz, so the frequency ratio rounds to 7 -> between every frame of the video there are 7 IMU entries 
-    # down sample the video to 20fps, and the IMU to 100hz for faster processing and cleaner work 
 
+    # when the video is downsampled to 10hz, the frequency ratio between the video and the IMU is 20 -> between every frame of the video tehre are 20 IMU entries
+    
 
 
 if __name__ == "__main__": 

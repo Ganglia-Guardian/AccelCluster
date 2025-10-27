@@ -47,19 +47,11 @@ def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
 def timestampConversion(df: pd.DataFrame) -> pd.DataFrame: 
     """
     Center the time stamp column to start at 0
-
-    Note: This doesn't look right, dividing by billion is a little absurd,
-    there's a decent chance that I am dividing the wrong thing but I kind of doubt it as there
-    is *no* other column in the CSV that woudl be even reasonable to divide by that number
     """
     df = df.dropna()
-    # I'm going to make a descicion here and say move forward without dividing. The timesteps
-    # in the raw files are ~ 0.005s apart, as expected if the units were seconds, further the final number
-    # in the Timestamp column comes out to a little under 4 hours, which is almost exactly what we expect
-    # df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())/1e9
-
     df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())
     return df
+
 def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
     """
     partition dataframe into seperate 300ms long signals
