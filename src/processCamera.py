@@ -17,13 +17,12 @@ def preprocessForOverlay(video: Path) -> Path:
     Note: maybe there's a better way to do it than to make a call to FFMPEG but its what i know and its what works :P
     """    
     path_str = str(video.resolve())
-    output_str = f"copy_{path_str}"
+    output_path = video.with_name(f"test_copy_{video.name}")
     
-    ffmpeg_command = f"ffmpeg -i {path_str} -ss 00:00:00 -to 00:30:00 -filter:v fps=10 -c copy {output_str}"
+    ffmpeg_command = f"ffmpeg -i {path_str} -ss 00:00:00 -to 00:30:00 -vf \"fps=10\" {str(output_path.resolve())}"
     subprocess.run(shlex.split(ffmpeg_command))
 
     #check that the file exists
-    output_path = Path(output_str)
     assert output_path.exists()
 
     return output_path
@@ -52,12 +51,12 @@ def overlayOnFrames(df: pd.DataFrame, video: Path):
 
 if __name__ == "__main__": 
     #example usage
-    imported_dfs = importCSVs(Path("./Data"))
-    processed_dfs = [df
-                     .pipe(filterCSV)
-                     .pipe(packToDf)
-                     .pipe(timestampConversion) 
-                     .pipe(binDataframes)
-                     for df in imported_dfs]
+    # imported_dfs = importCSVs(Path("./Data"))
+    # processed_dfs = [df
+    #                  .pipe(filterCSV)
+    #                  .pipe(packToDf)
+    #                  .pipe(timestampConversion) 
+    #                  .pipe(binDataframes)
+    #                  for df in imported_dfs]
+    preprocessForOverlay(Path("./Data/gh_2025-05-23T12_08_48.avi"))
 
-    print(processed_dfs) 
