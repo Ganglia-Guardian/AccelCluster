@@ -27,15 +27,17 @@ def preprocessForOverlay(video: Path) -> Path:
 
     return output_path
 
-def splitToFrames(video: Path, output_path: Path = Path("./Data/Frames/")):
+def splitToFrames(video: Path, output_path: Path = Path("./Data/")):
     """
     Split video into individual jpg frames to make processing easier
 
     time intensive, do not repeat if able
     """
     path_str = str(video.resolve())
-    output_path.mkdir(Parents=True, exist_ok=True)
-    ffmpeg_command = f"ffmpeg -i {path_str} -r 1/1 $filename%03d.jpg"
+    output_path /= f"{video.with_suffix("").name}_Frames"
+    output_path.mkdir(parents=True, exist_ok=True)
+    ffmpeg_command = f"ffmpeg -i {path_str} -r 1/1 {str(output_path.resolve())}/frame%03d.jpg"
+    subprocess.run(shlex.split(ffmpeg_command))
 
 def overlayOnFrames(df: pd.DataFrame, video: Path):
     """
@@ -58,5 +60,7 @@ if __name__ == "__main__":
     #                  .pipe(timestampConversion) 
     #                  .pipe(binDataframes)
     #                  for df in imported_dfs]
-    preprocessForOverlay(Path("./Data/gh_2025-05-23T12_08_48.avi"))
+    #preprocessForOverlay(Path("./Data/gh_2025-05-23T12_08_48.avi"))
+    splitToFrames(Path("./Data/test_copy_gh_2025-05-23T12_08_48.avi"))
+
 

@@ -63,7 +63,7 @@ def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
 
 if __name__ == "__main__": 
     #example usage
-    imported_dfs = importCSVs(Path("./Data"))
+    imported_dfs = importCSVs(Path("./Data/IMU"))
     processed_dfs = [df
                      .pipe(filterCSV)
                      .pipe(packToDf)
