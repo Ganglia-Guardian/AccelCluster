@@ -159,7 +159,7 @@ for i=1:length(tempClustPlot)
     temp(apClusters == tempClustPlot(i)) = 1; 
     
     % color number from colormap
-    if tempClustPlot(i) ~= 100
+    if tempClustPlot(i) ~= 100 && tempClustPlot(i) < 128
         colorIndx = tempClustPlot(i);
     else
         colorIndx = 128;

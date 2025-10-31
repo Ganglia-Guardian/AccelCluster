@@ -19,9 +19,9 @@ origin = parentFolder; % added 6/10/2025 by Hadent for easier implementation ( N
 addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline')))
 addpath(genpath(strcat(origin,'\Matlab code\Utilities\Online')))
 addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline\Clustering Utilities')))
-
+c
 stitched_oac = strcat(parentFolder,'\stitched_novid.py'); % no need to change path unless moved outside main pipeline folder
-python_env = 'C:\Users\gangliagurdian\.conda\envs\Accel\python.exe'; % still needs to be changed
+python_env = 'C:\Users\gangliagurdian\.conda\envs\accelCluster\python.exe'; % still needs to be changed
 
 arena = 0;
 method = 0;
