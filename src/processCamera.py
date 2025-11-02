@@ -5,6 +5,8 @@ import subprocess
 import types
 
 import matplotlib.pyplot as plt
+import matplotlib.image as mpimg
+import matplotlib.animation
 import numpy as np
 import pandas as pd
 
@@ -36,31 +38,69 @@ def splitToFrames(video: Path, output_path: Path = Path("./Data/")):
     path_str = str(video.resolve())
     output_path /= f"{video.with_suffix("").name}_Frames"
     output_path.mkdir(parents=True, exist_ok=True)
-    ffmpeg_command = f"ffmpeg -i {path_str} -r 1/1 {str(output_path.resolve())}/frame%03d.jpg"
+    ffmpeg_command = f"ffmpeg -i {path_str} {str(output_path.resolve())}/frame%03d.jpg"
     subprocess.run(shlex.split(ffmpeg_command))
 
-def overlayOnFrames(df: pd.DataFrame, video: Path):
-    """
-    Want to verify that the IMU and video are on the same track, overlaying the arrows of the IMU on the video itself would do the trick I think
-     
-    """
-    # The video is at 30fps for 4 hours, thats 432000 frames
-    # the IMU is sampled at 200hz, so the frequency ratio rounds to 7 -> between every frame of the video there are 7 IMU entries 
-
-    # when the video is downsampled to 10hz, the frequency ratio between the video and the IMU is 20 -> between every frame of the video tehre are 20 IMU entries
+def overlayOnFrames(df: pd.DataFrame, frames: list[Path], out : Path):
+    img = plt.imread(frames[0])
+    fig, ax = plt.subplots()
+    im = ax.imshow(img) 
+    ax.set_axis_off()
     
+    width, height, margin = 0.50, 0.28, 0.03
+    inset_bounds = (1 - width - margin, margin, width, height)
+
+    inset = ax.inset_axes(inset_bounds, transform=ax.transAxes)
+    inset.set_facecolor("none")
+    inset.patch.set_alpha(0)   
+    inset.set_xticks([]); inset.set_yticks([]) 
+    inset.spines[:].set_visible(True)      
+    (line, ) = inset.plot([],[])
+
+    total = len(frames)
+    pbar = tqdm(total=total, desc="Saving")
+    def progress(frame, total_frames):
+        pbar.n = frame + 1
+        pbar.refresh()
+
+    def init(): 
+        line.set_data([],[])
+        im.set_array(img)
+        return im, line
+    def update(i):
+        img = mpimg.imread(frames[i])
+        im.set_array(img)
+        slice = df.iloc[max(0, (i-10)*20):((i+1)*20)]
+        line.set_data(slice["Timestamp"], slice["Acc_X"])
+        inset.relim()
+        inset.autoscale_view()
+        return im, line
+
+    anim = matplotlib.animation.FuncAnimation(
+        fig, update,
+        init_func=init,
+        frames=len(frames),
+        interval=100, 
+        blit=True
+    )
+    anim.save(out, 
+              fps = 10,
+              progress_callback=progress,
+              dpi=200
+              )
 
 
 if __name__ == "__main__": 
     #example usage
-    # imported_dfs = importCSVs(Path("./Data"))
-    # processed_dfs = [df
-    #                  .pipe(filterCSV)
-    #                  .pipe(packToDf)
-    #                  .pipe(timestampConversion) 
-    #                  .pipe(binDataframes)
-    #                  for df in imported_dfs]
+    imported_dfs = importCSVs(Path("./Data"))
+    processed_dfs = [df
+                     .pipe(filterCSV)
+                     .pipe(packToDf)
+                     .pipe(timestampConversion) 
+                     for df in imported_dfs]
     #preprocessForOverlay(Path("./Data/gh_2025-05-23T12_08_48.avi"))
     splitToFrames(Path("./Data/test_copy_gh_2025-05-23T12_08_48.avi"))
+    frames = list(Path("./Data/test_copy_gh_2025-05-23T12_08_48_Frames").glob('**/*.jpg'))
+    overlayOnFrames(processed_dfs[0], frames, Path("./Data/out.mp4"))
 
 

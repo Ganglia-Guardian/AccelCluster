@@ -219,3 +219,4 @@ __marimo__/
 Data/unprocessed_videos/*.avi
 *.jpg
 .jukit
+*.mp4
