@@ -31,7 +31,7 @@ def preprocessForOverlay(video: Path) -> Path:
 
 def splitToFrames(video: Path, output_path: Path = Path("./Data/")):
     """
-    Split video into individual jpg frames to make processing easier
+    Split video into individual jpg frames to make processing easier, I don't think this is strictly necessary
 
     time intensive, do not repeat if able
     """
@@ -42,6 +42,9 @@ def splitToFrames(video: Path, output_path: Path = Path("./Data/")):
     subprocess.run(shlex.split(ffmpeg_command))
 
 def overlayOnFrames(df: pd.DataFrame, frames: list[Path], out : Path):
+    """ 
+    Standard MatplotLib FuncAnimation to create graph and stitch together into video
+    """
     img = plt.imread(frames[0])
     fig, ax = plt.subplots()
     im = ax.imshow(img) 

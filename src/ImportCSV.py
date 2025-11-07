@@ -54,11 +54,13 @@ def timestampConversion(df: pd.DataFrame) -> pd.DataFrame:
 
 def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
     """
-    partition dataframe into seperate 300ms long signals
+    Drop Command and Register fields, partition dataframe into seperate 300ms long signals, then vectorize into feature vector
     """
     bin_size = 60
-    binned: list[pd.DataFrame] = [df.iloc[i:i + bin_size]
+    df = df.drop(["Command","MotionCounter", "RegisterAddress"], axis=1)
+    binned: list[pd.DataFrame] = [df.iloc[i:i + bin_size].stack()
                                     for i in tqdm(range(0, len(df), bin_size))]
+    print(binned[0].axes[0][0:12])
     return binned
 
 if __name__ == "__main__": 
@@ -70,8 +72,9 @@ if __name__ == "__main__":
                      .pipe(timestampConversion)
                      .pipe(binDataframes)
                      for df in imported_dfs]
-    times = processed_dfs[0][0][["Timestamp"]].diff().mean()
-    print(f"average incremement: {times}")
-    print(f"CSVs processed: {len(processed_dfs)}")
-    print("Head of the first bin: \n", processed_dfs[0][0].head())
+
+    # times = processed_dfs[0][0][["Timestamp"]].diff().mean()
+    # print(f"average incremement: {times}")
+    # print(f"CSVs processed: {len(processed_dfs)}")
+    # print("Head of the first bin: \n", processed_dfs[0][0].head())
 
