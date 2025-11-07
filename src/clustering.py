@@ -9,11 +9,30 @@ def similarityStatistics(signals: list[pd.Series]) -> pd.DataFrame:
     """
     Find the minimum, maximum and median similarity between the signals of the. 
     This precomputes the similarity matrix along the way,and can be reused the clustering step
+
+    absolutly massive matrix by the way, surely it must get downsampled or something. 
     """
-    S = [[-(np.sum((x-y)**2)) for y in tqdm(signals)] for x in tqdm(signals)]
+    print("in statistics")
+
+    X = np.vstack([s.to_numpy() for s in tqdm(signals)])
+    X = X.astype(np.float32, copy=False)
+    sq_norms = np.sum(X**2, axis=1, keepdims=True)       
+
+    print("finished norms")
+
+    S = -(sq_norms + sq_norms.T - 2 * (X @ X.T))
+
+    print("finished S")
+
     off_diag = S[~np.eye(S.shape[0], dtype=bool)]
     median = np.median(off_diag)
-    stats = pd.DataFrame({"min": S.min(), "median": S.median(), "max": S.max()})
+    print(f"median {median}")
+    stats = pd.DataFrame({
+        "min": off_diag.min(), 
+        "median": median,
+        "max": off_diag.max()
+        })
+
     return stats
 
 def cluster(signal: list[pd.Series]) -> AffinityPropagation:

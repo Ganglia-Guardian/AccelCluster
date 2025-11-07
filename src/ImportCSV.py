@@ -3,6 +3,7 @@ from pathlib import Path
 import pandas as pd
 from collections.abc import Iterator
 from tqdm import tqdm
+from collections import Counter
 def importCSVs(data_path: Path) -> Iterator[pd.DataFrame]:
     """
     Import Ragged CSVs as dataframes
@@ -60,7 +61,8 @@ def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
     df = df.drop(["Command","MotionCounter", "RegisterAddress"], axis=1)
     binned: list[pd.DataFrame] = [df.iloc[i:i + bin_size].stack()
                                     for i in tqdm(range(0, len(df), bin_size))]
-    print(binned[0].axes[0][0:12])
+    binned.pop() # n % bin_size != 0 in most cases, so the last bin is removed so proper dimensionality is maintained
+
     return binned
 
 if __name__ == "__main__": 
@@ -72,9 +74,4 @@ if __name__ == "__main__":
                      .pipe(timestampConversion)
                      .pipe(binDataframes)
                      for df in imported_dfs]
-
-    # times = processed_dfs[0][0][["Timestamp"]].diff().mean()
-    # print(f"average incremement: {times}")
-    # print(f"CSVs processed: {len(processed_dfs)}")
-    # print("Head of the first bin: \n", processed_dfs[0][0].head())
-
+    print(len(processed_dfs[0]))
