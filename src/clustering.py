@@ -12,6 +12,7 @@ def similarityStatistics(signals: list[pd.Series]) -> pd.DataFrame:
 
     absolutly massive matrix by the way, surely it must get downsampled or something. 
     """
+    #TODO: this needs to use Earthmover distance, not negative squared euclidean
     print("in statistics")
 
     X = np.vstack([s.to_numpy() for s in tqdm(signals)])
