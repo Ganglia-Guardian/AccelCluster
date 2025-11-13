@@ -434,7 +434,9 @@ def find_timestamp_files(root_dir, edgecase):
         r'gh_timestamps.*\.csv',
         r'GH_Timestamps.*\.csv',
         r'.*Timestamps.*\.csv',
-        r'.*timestamps.*\.csv'
+        r'.*ts.*\.csv',
+        r'.*TS.*\.csv'
+
     ]
 
     if edgecase:
