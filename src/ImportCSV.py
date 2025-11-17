@@ -1,14 +1,11 @@
-import types
 from pathlib import Path
 import pandas as pd
 from scipy.ndimage import median_filter
-from scipy.signal import medfilt
-from scipy.signal import sosfiltfilt
-from scipy.signal import butter
+from scipy.signal import sosfiltfilt, butter
+from sklearn.cluster import KMeans
 from collections.abc import Iterator
 import numpy as np
 from tqdm import tqdm
-from collections import Counter
 
 
 def importCSVs(data_path: Path) -> Iterator[pd.DataFrame]:
@@ -37,7 +34,6 @@ def filterCSV(df: pd.DataFrame) -> pd.DataFrame:
 def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
     """
     Take the raw register dataframe and pack into a quantitatively meaningful physical dataframe.
-
 
     Note: lots of magic numbers, I can't source what each field means outside of the matlab code, Also
     the data in registers 35 and 37 appears to be meaningful to only different experiments
@@ -81,11 +77,14 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     GAap : Gravitational Acceleration along the anterior posterior axis
     ACCdv: Raw Acceleration along the dorsal venetral axis
     GYRdv: Gyro value along the dorsal venetral axis
-    TotBA: total body acceleartion defined as the square root of the sum of squares of body acceleartion along the three axis
+    TotBA: total body acceleartion defined as the square root of the sum of squares of
+           body acceleartion along the three axis
 
-    The Z-axis is the anterior-posterior, and the X-axis is the dorsal-venetral axis, with the Y-axis being unused, other than as part of the total body accel
+    The Z-axis is the anterior-posterior, and the X-axis is the dorsal-venetral axis,
+    with the Y-axis being unused, other than as part of the total body accel
 
-    The gravitational acceleration is retrieved from the overall accel by subtracting the high frequency component (BAap), leaving only the low frequency component, gravity
+    The gravitational acceleration is retrieved from the overall accel by subtracting the
+    high frequency component (BAap), leaving only the low frequency component, gravity
     """
     sos = butter(N=4, Wn=0.5, btype="high", output="sos")
 
@@ -101,11 +100,40 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA})
 
 
-def createBins(df: pd.DataFrame) -> list[list[int]]:
+def createBins(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Calculate the bins from the full dataframe
+    df: FULL data frame of the data, returns the thresholds for binning
+
+    The bins for GAap and ACCdv are, in principle, the range of the column subdivided into 12 parts
+    The bins for GYRdv are set (0, +/- 50, +/- 100) regardless of the data
+    The bins for TotBA are simply resting and non-resting
+
+    Note: there are a couple of ways of finding the threshold value for a bimodal distribution (which is how
+    we treat log(TotBA)). Since I cannot say for certain if the distribution is bimodal gaussian, I cannot say
+    use the mixture model, so K means to cluster around two centroids and setting the threshold value to be half
+    the value between them will do for now. TODO: ask Tang about how his team does this.
     """
-    return [[0]]
+    (GAapMax, GAapMin) = (df["GAap"].max(), df["GAap"].min())
+    (ACCdvMax, ACCdvMin) = (df["ACCdv"].max(), df["ACCdv"].min())
+
+    GAapThresholds = np.linspace(GAapMin, GAapMax, num=10)
+    ACCdvThresholds = np.linspace(ACCdvMin, ACCdvMax, num=10)
+    GYRdvThresholds = [-100, -50, 0, 50, 100]
+
+    kmeans = KMeans(n_clusters=2, random_state=0, n_init="auto").fit(
+        np.log(df["TotBA"])
+    )
+    a, b = kmeans.cluster_centers_
+    TotBAThreshold = (a + b) / 2
+
+    return pd.DataFrame(
+        {
+            "GAap": GAapThresholds,
+            "ACCdv": ACCdvThresholds,
+            "GYRdv": GYRdvThresholds,
+            "TotBA": TotBAThreshold,
+        }
+    )
 
 
 def binPartitions(df: pd.DataFrame) -> list[list[int]]:
