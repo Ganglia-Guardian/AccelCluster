@@ -52,6 +52,19 @@ def timestampConversion(df: pd.DataFrame) -> pd.DataFrame:
     df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())
     return df
 
+def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    From the 9 IMU values extract the following
+
+    GAap : Gravitational Acceleration along the anterior posterior axis
+    ACCdv: Raw Acceleration along the dorsal venetral axis 
+    GYRdv: Gyro value along the dorsal venetral axis
+    TotBA: total body acceleartion defined as the square root of the sum of squares of body acceleartion along the three axis
+
+    The Z-axis is the anterior-posterior, and the X-axis is the dorsal-venetral axis, with the Y-axis being unused
+    """
+
+
 def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
     """
     Drop Command and Register fields, partition dataframe into seperate 300ms long signals, then vectorize into feature vector
