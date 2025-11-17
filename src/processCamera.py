@@ -10,7 +10,7 @@ import matplotlib.animation
 import numpy as np
 import pandas as pd
 
-from ImportCSV import *
+from importCSV import *
 
 def preprocessForOverlay(video: Path) -> Path:
     """
