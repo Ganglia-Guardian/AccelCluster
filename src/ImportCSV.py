@@ -101,7 +101,21 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA})
 
 
-def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
+def createBins(df: pd.DataFrame) -> list[list[int]]:
+    """
+    Calculate the bins from the full dataframe
+    """
+    return [[0]]
+
+
+def binPartitions(df: pd.DataFrame) -> list[list[int]]:
+    """
+    Calculate number of entries in each bin
+    """
+    return [[0]]
+
+
+def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
     """
     Drop Command and Register fields, partition dataframe into seperate 300ms long signals, then vectorize into feature vector
     """
@@ -123,7 +137,7 @@ if __name__ == "__main__":
         .pipe(packToDf)
         .pipe(timestampConversion)
         .pipe(getFeatureVector)
-        .pipe(binDataframes)
+        .pipe(partitionFullDf)
         for df in imported_dfs
     ]
     print(len(processed_dfs[0]))
