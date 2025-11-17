@@ -1,69 +1,104 @@
 import types
 from pathlib import Path
 import pandas as pd
+from scipy.ndimage import median_filter
+from scipy.signal import medfilt
+from scipy.signal import sosfiltfilt
+from scipy.signal import butter
 from collections.abc import Iterator
+import numpy as np
 from tqdm import tqdm
 from collections import Counter
+
+
 def importCSVs(data_path: Path) -> Iterator[pd.DataFrame]:
     """
     Import Ragged CSVs as dataframes
     """
-    csvs = data_path.glob('**/*.csv')
+    csvs = data_path.glob("**/*.csv")
     imported_dfs = []
     for f in csvs:
-       df = pd.read_csv(f, header=None, names=range(13))
-       df.columns = df.iloc[0]
-       df = df.drop(0)
-       imported_dfs.append(df)
+        df = pd.read_csv(f, header=None, names=range(13))
+        df.columns = df.iloc[0]
+        df = df.drop(0)
+        imported_dfs.append(df)
     return iter(imported_dfs)
 
+
 def filterCSV(df: pd.DataFrame) -> pd.DataFrame:
-    """ 
+    """
     Takes individual pandas dataframes and return only the registers of interest
     """
-    filtered = df[df['RegisterAddress'].isin([34,35,37])] 
+    filtered = df[df["RegisterAddress"].isin([34, 35, 37])]
     assert isinstance(filtered, pd.DataFrame), "filtered is not a dataframe"
     return filtered
 
+
 def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
     """
-    Take the raw register dataframe and pack into a quantitatively meaningful physical dataframe. 
+    Take the raw register dataframe and pack into a quantitatively meaningful physical dataframe.
 
 
     Note: lots of magic numbers, I can't source what each field means outside of the matlab code, Also
     the data in registers 35 and 37 appears to be meaningful to only different experiments
     """
-    reg34 = reg_df[reg_df['RegisterAddress'] == 34]
-    reg34.columns = ["Command", "RegisterAddress", "Timestamp", 
-                     "Acc_X", "Acc_Y", "Acc_Z",
-                     "Gyro_X", "Gyro_Y", "Gyro_Z", 
-                     "Mag_X", "Mag_Y", "Mag_Z", 
-                     "MotionCounter"]
+    reg34 = reg_df[reg_df["RegisterAddress"] == 34]
+    reg34.columns = [
+        "Command",
+        "RegisterAddress",
+        "Timestamp",
+        "Acc_X",
+        "Acc_Y",
+        "Acc_Z",
+        "Gyro_X",
+        "Gyro_Y",
+        "Gyro_Z",
+        "Mag_X",
+        "Mag_Y",
+        "Mag_Z",
+        "MotionCounter",
+    ]
 
-    reg35 = reg_df[reg_df['RegisterAddress'] == 35]
-    reg37 = reg_df[reg_df['RegisterAddress'] == 37]
+    reg35 = reg_df[reg_df["RegisterAddress"] == 35]
+    reg37 = reg_df[reg_df["RegisterAddress"] == 37]
     assert isinstance(reg34, pd.DataFrame), "expected data frame return"
     return reg34
 
-def timestampConversion(df: pd.DataFrame) -> pd.DataFrame: 
+
+def timestampConversion(df: pd.DataFrame) -> pd.DataFrame:
     """
     Center the time stamp column to start at 0
     """
     df = df.dropna()
-    df["Timestamp"] = (df["Timestamp"] - df["Timestamp"].min())
+    df["Timestamp"] = df["Timestamp"] - df["Timestamp"].min()
     return df
+
 
 def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     """
     From the 9 IMU values extract the following
 
     GAap : Gravitational Acceleration along the anterior posterior axis
-    ACCdv: Raw Acceleration along the dorsal venetral axis 
+    ACCdv: Raw Acceleration along the dorsal venetral axis
     GYRdv: Gyro value along the dorsal venetral axis
     TotBA: total body acceleartion defined as the square root of the sum of squares of body acceleartion along the three axis
 
-    The Z-axis is the anterior-posterior, and the X-axis is the dorsal-venetral axis, with the Y-axis being unused
+    The Z-axis is the anterior-posterior, and the X-axis is the dorsal-venetral axis, with the Y-axis being unused, other than as part of the total body accel
+
+    The gravitational acceleration is retrieved from the overall accel by subtracting the high frequency component (BAap), leaving only the low frequency component, gravity
     """
+    sos = butter(N=4, Wn=0.5, btype="high", output="sos")
+
+    BAap = sosfiltfilt(sos, median_filter(df["Acc_Z"]))
+    BAdv = sosfiltfilt(sos, median_filter(df["Acc_X"]))
+    BAml = sosfiltfilt(sos, median_filter(df["Acc_Y"]))
+
+    GAap = median_filter(df["Acc_Z"]) - BAap
+    ACCdv = df["Acc_X"]
+    GYRdv = df["Gyro_X"]
+    TotBA = np.sqrt(BAap**2 + BAdv**2 + BAml * 2)
+
+    return pd.DataFrame({"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA})
 
 
 def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
@@ -71,20 +106,24 @@ def binDataframes(df: pd.DataFrame) -> list[pd.DataFrame]:
     Drop Command and Register fields, partition dataframe into seperate 300ms long signals, then vectorize into feature vector
     """
     bin_size = 60
-    df = df.drop(["Command","MotionCounter", "RegisterAddress"], axis=1)
-    binned: list[pd.DataFrame] = [df.iloc[i:i + bin_size].stack()
-                                    for i in tqdm(range(0, len(df), bin_size))]
-    binned.pop() # n % bin_size != 0 in most cases, so the last bin is removed so proper dimensionality is maintained
+    df = df.drop(["Command", "MotionCounter", "RegisterAddress"], axis=1)
+    binned: list[pd.DataFrame] = [
+        df.iloc[i : i + bin_size] for i in tqdm(range(0, len(df), bin_size))
+    ]
+    binned.pop()  # n % bin_size != 0 in most cases, so the last bin is removed so proper dimensionality is maintained
 
     return binned
 
-if __name__ == "__main__": 
-    #example usage
+
+if __name__ == "__main__":
+    # example usage
     imported_dfs = importCSVs(Path("./Data/IMU"))
-    processed_dfs = [df
-                     .pipe(filterCSV)
-                     .pipe(packToDf)
-                     .pipe(timestampConversion)
-                     .pipe(binDataframes)
-                     for df in imported_dfs]
+    processed_dfs = [
+        df.pipe(filterCSV)
+        .pipe(packToDf)
+        .pipe(timestampConversion)
+        .pipe(getFeatureVector)
+        .pipe(binDataframes)
+        for df in imported_dfs
+    ]
     print(len(processed_dfs[0]))
