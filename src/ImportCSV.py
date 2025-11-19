@@ -140,11 +140,17 @@ def createBins(df: pd.DataFrame) -> Dict[str, np.ndarray]:
     }
 
 
-def binPartitions(df: pd.DataFrame) -> list[list[int]]:
+def binPartitions(
+    df: pd.DataFrame, thresholds: Dict[str, np.ndarray]
+) -> Dict[str, np.ndarray]:
     """
     Calculate number of entries in each bin
     """
-    return [[0]]
+    bins: Dict[str, np.ndarray] = {}
+    for k, v in thresholds.items():
+        bins[k] = np.digitize(df[k], v)
+
+    return bins
 
 
 def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
