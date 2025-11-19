@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Dict
 import pandas as pd
 from scipy.ndimage import median_filter
 from scipy.signal import sosfiltfilt, butter
@@ -85,22 +86,27 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
 
     The gravitational acceleration is retrieved from the overall accel by subtracting the
     high frequency component (BAap), leaving only the low frequency component, gravity
+
+    The size of the median filter is not noted in the paper either, need to check with Tang
     """
     sos = butter(N=4, Wn=0.5, btype="high", output="sos")
+    BAap = sosfiltfilt(sos, median_filter(df["Acc_Z"].to_numpy(dtype=float), size=3))
+    BAdv = sosfiltfilt(sos, median_filter(df["Acc_X"].to_numpy(dtype=float), size=3))
+    BAml = sosfiltfilt(sos, median_filter(df["Acc_Y"].to_numpy(dtype=float), size=3))
 
-    BAap = sosfiltfilt(sos, median_filter(df["Acc_Z"]))
-    BAdv = sosfiltfilt(sos, median_filter(df["Acc_X"]))
-    BAml = sosfiltfilt(sos, median_filter(df["Acc_Y"]))
-
-    GAap = median_filter(df["Acc_Z"]) - BAap
+    GAap = median_filter(df["Acc_Z"].to_numpy(dtype=float), size=3) - BAap
     ACCdv = df["Acc_X"]
     GYRdv = df["Gyro_X"]
-    TotBA = np.sqrt(BAap**2 + BAdv**2 + BAml * 2)
+    TotBA = np.sqrt(BAap**2 + BAdv**2 + BAml**2)
 
-    return pd.DataFrame({"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA})
+    feature = pd.DataFrame(
+        {"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA}
+    )
+
+    return feature
 
 
-def createBins(df: pd.DataFrame) -> pd.DataFrame:
+def createBins(df: pd.DataFrame) -> Dict[str, np.ndarray]:
     """
     df: FULL data frame of the data, returns the thresholds for binning
 
@@ -118,22 +124,20 @@ def createBins(df: pd.DataFrame) -> pd.DataFrame:
 
     GAapThresholds = np.linspace(GAapMin, GAapMax, num=10)
     ACCdvThresholds = np.linspace(ACCdvMin, ACCdvMax, num=10)
-    GYRdvThresholds = [-100, -50, 0, 50, 100]
+    GYRdvThresholds = np.array([-100, -50, 0, 50, 100])
 
     kmeans = KMeans(n_clusters=2, random_state=0, n_init="auto").fit(
-        np.log(df["TotBA"])
+        pd.DataFrame(np.log(df["TotBA"]))
     )
     a, b = kmeans.cluster_centers_
-    TotBAThreshold = (a + b) / 2
+    TotBAThreshold = np.array([(a + b) / 2])
 
-    return pd.DataFrame(
-        {
-            "GAap": GAapThresholds,
-            "ACCdv": ACCdvThresholds,
-            "GYRdv": GYRdvThresholds,
-            "TotBA": TotBAThreshold,
-        }
-    )
+    return {
+        "GAap": GAapThresholds,
+        "ACCdv": ACCdvThresholds,
+        "GYRdv": GYRdvThresholds,
+        "TotBA": TotBAThreshold,
+    }
 
 
 def binPartitions(df: pd.DataFrame) -> list[list[int]]:
@@ -165,7 +169,8 @@ if __name__ == "__main__":
         .pipe(packToDf)
         .pipe(timestampConversion)
         .pipe(getFeatureVector)
-        .pipe(partitionFullDf)
+        .pipe(createBins)
+        # .pipe(partitionFullDf)
         for df in imported_dfs
     ]
-    print(len(processed_dfs[0]))
+    print(processed_dfs[0])
