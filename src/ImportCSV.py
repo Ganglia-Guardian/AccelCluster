@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Dict
 import pandas as pd
+import matplotlib.pyplot as plt
 from scipy.ndimage import median_filter
 from scipy.signal import sosfiltfilt, butter
 from sklearn.cluster import KMeans
@@ -148,9 +149,42 @@ def binPartitions(
     """
     bins: Dict[str, np.ndarray] = {}
     for k, v in thresholds.items():
-        bins[k] = np.digitize(df[k], v)
+        print(v.shape)
+        bins[k] = np.digitize(np.ravel(df[k]), np.ravel(v))
 
     return bins
+
+def bin_labels_from_thresholds(thresholds: np.ndarray):
+    labels = []
+    t = np.asarray(thresholds, dtype=float).ravel() 
+    # First bin: (-inf, t1]
+    labels.append(f"(-∞, {t[0]:.2f}]")
+    
+    # Middle bins: (t_{i-1}, t_i]
+    for i in range(1, len(t)):
+        labels.append(f"({t[i-1]:.2f}, {t[i]:.2f}]")
+    
+    # Optional: If you want a catch-all for values > last threshold:
+    # labels.append(f"({thresholds[-1]:.2f}, ∞)")
+    
+    return labels
+
+def vizHistogram(histograms: Dict[str, np.ndarray], thresholds: Dict[str, np.ndarray]):
+    for k, v in histograms.items():
+        t = thresholds[k]
+        num_bins = len(t)
+
+        counts = np.bincount(v, minlength=num_bins+1)[1:]
+        labels = bin_labels_from_thresholds(t)
+        plt.figure(figsize=(7, 4))
+        plt.bar(range(1, num_bins + 1), counts, width=0.8)
+        plt.xlabel("Bin index")
+        plt.xticks(range(num_bins), labels, rotation=45, ha="right")
+        plt.ylabel("Count")
+        plt.title(f"Histogram for {k}")
+        plt.xticks(range(1, num_bins + 1))
+        plt.savefig(f"{k}.png")
+        plt.close()
 
 
 def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
@@ -158,7 +192,6 @@ def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
     Drop Command and Register fields, partition dataframe into seperate 300ms long signals, then vectorize into feature vector
     """
     bin_size = 60
-    df = df.drop(["Command", "MotionCounter", "RegisterAddress"], axis=1)
     binned: list[pd.DataFrame] = [
         df.iloc[i : i + bin_size] for i in tqdm(range(0, len(df), bin_size))
     ]
@@ -169,14 +202,15 @@ def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
 
 if __name__ == "__main__":
     # example usage
-    imported_dfs = importCSVs(Path("./Data/IMU"))
+    imported_dfs = importCSVs(Path("./Data/unmoving_test/IMU/"))
     processed_dfs = [
         df.pipe(filterCSV)
         .pipe(packToDf)
         .pipe(timestampConversion)
         .pipe(getFeatureVector)
-        .pipe(createBins)
-        # .pipe(partitionFullDf)
         for df in imported_dfs
     ]
-    print(processed_dfs[0])
+    bins = createBins(processed_dfs[0])
+    print(bins)
+    partition = partitionFullDf(processed_dfs[0])[0]
+    vizHistogram(binPartitions(partition, bins), bins)
