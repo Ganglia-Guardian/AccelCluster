@@ -216,7 +216,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-Data/unprocessed_videos/*.avi
+unprocessed_videos/
 *.jpg
 .jukit
 *.mp4
