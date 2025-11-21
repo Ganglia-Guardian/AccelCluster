@@ -57,8 +57,8 @@ def packToDf(reg_df: pd.DataFrame) -> pd.DataFrame:
         "MotionCounter",
     ]
 
-    reg35 = reg_df[reg_df["RegisterAddress"] == 35]
-    reg37 = reg_df[reg_df["RegisterAddress"] == 37]
+    _reg35 = reg_df[reg_df["RegisterAddress"] == 35]
+    _reg37 = reg_df[reg_df["RegisterAddress"] == 37]
     assert isinstance(reg34, pd.DataFrame), "expected data frame return"
     return reg34
 
@@ -107,7 +107,7 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     return feature
 
 
-def createBins(df: pd.DataFrame) -> Dict[str, np.ndarray]:
+def createThresholds(df: pd.DataFrame) -> Dict[str, np.ndarray]:
     """
     df: FULL data frame of the data, returns the thresholds for binning
 
@@ -149,33 +149,25 @@ def binPartitions(
     """
     bins: Dict[str, np.ndarray] = {}
     for k, v in thresholds.items():
-        print(v.shape)
         bins[k] = np.digitize(np.ravel(df[k]), np.ravel(v))
 
     return bins
 
-def bin_labels_from_thresholds(thresholds: np.ndarray):
+def labelsFromThresholds(thresholds: np.ndarray):
     labels = []
     t = np.asarray(thresholds, dtype=float).ravel() 
-    # First bin: (-inf, t1]
     labels.append(f"(-∞, {t[0]:.2f}]")
-    
-    # Middle bins: (t_{i-1}, t_i]
     for i in range(1, len(t)):
         labels.append(f"({t[i-1]:.2f}, {t[i]:.2f}]")
-    
-    # Optional: If you want a catch-all for values > last threshold:
-    # labels.append(f"({thresholds[-1]:.2f}, ∞)")
-    
     return labels
 
 def vizHistogram(histograms: Dict[str, np.ndarray], thresholds: Dict[str, np.ndarray]):
+    #these histograms are a little ugly, need to fix
     for k, v in histograms.items():
         t = thresholds[k]
         num_bins = len(t)
-
         counts = np.bincount(v, minlength=num_bins+1)[1:]
-        labels = bin_labels_from_thresholds(t)
+        labels = labelsFromThresholds(t)
         plt.figure(figsize=(7, 4))
         plt.bar(range(1, num_bins + 1), counts, width=0.8)
         plt.xlabel("Bin index")
@@ -196,7 +188,6 @@ def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
         df.iloc[i : i + bin_size] for i in tqdm(range(0, len(df), bin_size))
     ]
     binned.pop()  # n % bin_size != 0 in most cases, so the last bin is removed so proper dimensionality is maintained
-
     return binned
 
 
@@ -210,7 +201,7 @@ if __name__ == "__main__":
         .pipe(getFeatureVector)
         for df in imported_dfs
     ]
-    bins = createBins(processed_dfs[0])
-    print(bins)
-    partition = partitionFullDf(processed_dfs[0])[0]
-    vizHistogram(binPartitions(partition, bins), bins)
+    thresholds = createThresholds(processed_dfs[0]) #global thresholds
+    partitions = partitionFullDf(processed_dfs[0]) #list of 300 ms partitions
+    digitizedPartitions = [binPartitions(p, thresholds) for p in tqdm(partitions)] #distributions
+    print(digitizedPartitions[0])

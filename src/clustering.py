@@ -1,51 +1,56 @@
 from sklearn.cluster import AffinityPropagation
+from typing import Dict
+from scipy.stats import wasserstein_distance
+from pathlib import Path
+from tqdm import tqdm
 import numpy as np
 import pandas as pd
-import tqdm
+from importCSV import (
+    importCSVs,
+    filterCSV,
+    packToDf,
+    timestampConversion,
+    getFeatureVector,
+    createThresholds,
+    partitionFullDf,
+    binPartitions,
+)
 
-from importCSV import *
 
-def similarityStatistics(signals: list[pd.Series]) -> pd.DataFrame:
+def computeSimilarities(
+    distributions: Dict[str, np.ndarray], weights: list[Dict[str, np.ndarray]]
+) -> np.matrix:
     """
-    Find the minimum, maximum and median similarity between the signals of the. 
-    This precomputes the similarity matrix along the way,and can be reused the clustering step
+    distributions: The global thresholds calculated for the signals.
 
-    absolutly massive matrix by the way, surely it must get downsampled or something. 
+    weights: The list of bins of digitized signals.
+
+    Use EMD (Wasserstein Distance) to compute the similarity between bins. In the paper, they compute EMD for each feature
+    and sum them together, there is an n'th dimensional Wasserstein Distance which might prove more accurate than current approach
     """
-    #TODO: this needs to use Earthmover distance, not negative squared euclidean
-    print("in statistics")
 
-    X = np.vstack([s.to_numpy() for s in tqdm(signals)])
-    X = X.astype(np.float32, copy=False)
-    sq_norms = np.sum(X**2, axis=1, keepdims=True)       
 
-    print("finished norms")
-
-    S = -(sq_norms + sq_norms.T - 2 * (X @ X.T))
-
-    print("finished S")
-
-    off_diag = S[~np.eye(S.shape[0], dtype=bool)]
-    median = np.median(off_diag)
-    print(f"median {median}")
-    stats = pd.DataFrame({
-        "min": off_diag.min(), 
-        "median": median,
-        "max": off_diag.max()
-        })
-
-    return stats
-
-def cluster(signal: list[pd.Series]) -> AffinityPropagation:
+def cluster(S: np.matrix) -> AffinityPropagation:
+    """
+    S: similarity matrix
+    """
     ##TODO
     return ""
 
+
 if __name__ == "__main__":
     imported_dfs = importCSVs(Path("./Data/IMU"))
-    processed_dfs = [df
-                     .pipe(filterCSV)
-                     .pipe(packToDf)
-                     .pipe(timestampConversion)
-                     .pipe(binDataframes)
-                     for df in imported_dfs]
-    print(similarityStatistics(processed_dfs[0]))
+    imported_dfs = importCSVs(Path("./Data/unmoving_test/IMU/"))
+    processed_dfs = [
+        df.pipe(filterCSV)
+        .pipe(packToDf)
+        .pipe(timestampConversion)
+        .pipe(getFeatureVector)
+        for df in imported_dfs
+    ]
+    thresholds = createThresholds(processed_dfs[0])  # global thresholds
+    partitions = partitionFullDf(processed_dfs[0])  # list of 300 ms partitions
+    digitizedPartitions = [
+        binPartitions(p, thresholds) for p in tqdm(partitions)
+    ]  # distributions
+    print(digitizedPartitions[0])
