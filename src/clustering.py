@@ -14,13 +14,10 @@ from importCSV import (
     createThresholds,
     partitionFullDf,
     binPartitions,
-    thresholdsToCenter,
 )
 
 
-def computeSimilarities(
-    thresholds: Dict[str, np.ndarray], weights: list[Dict[str, np.ndarray]]
-) -> np.matrix:
+def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
     """
     distributions: The global thresholds calculated for the signals.
 
@@ -28,18 +25,26 @@ def computeSimilarities(
 
     Use EMD (Wasserstein Distance) to compute the similarity between bins. In the paper, they compute EMD for each feature
     and sum them together, there is an n'th dimensional Wasserstein Distance which might prove more accurate than current approach
+
+    I am not sure how they normalize the Wasserstein Distance, I assume division by K - 1 (where K is the number of bins)
+
+    since each bin center is equally spaced, the distributions themselves can just be the indicies, since the geometry is the same up to scaling
     """
-    distributions = thresholdsToCenter(thresholds)
     dEM = 0
+
     n = len(weights)
-    S = np.matrix(np.zeros((n, n), dtype=float))
-    for i in range(n):
+    print(n)
+    S = np.zeros((n, n), dtype=float)
+    for i in tqdm(range(n)):
         for j in range(i, n):
             for k, _ in weights[i].items():
                 dEM += wasserstein_distance(
-                    distributions[k], distributions[k], weights[i][k], weights[j][k]
+                    np.arange(len(weights[i][k])),
+                    np.arange(len(weights[i][k])),
+                    weights[i][k],
+                    weights[j][k],
                 )
-            S[i][j] = -((dEM / 4) ** 2)
+            S[i, j] = -((dEM / 4) ** 2)
             dEM = 0
     return S
 
@@ -67,4 +72,5 @@ if __name__ == "__main__":
     digitizedPartitions = [
         binPartitions(p, thresholds) for p in tqdm(partitions)
     ]  # distributions
-    print(digitizedPartitions[0])
+    # print(digitizedPartitions[0])
+    computeSimilarities(digitizedPartitions)

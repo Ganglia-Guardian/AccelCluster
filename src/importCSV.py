@@ -1,6 +1,5 @@
 from pathlib import Path
 from typing import Dict
-from numpy._core.numeric import ndarray
 import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.ndimage import median_filter
@@ -124,15 +123,15 @@ def createThresholds(df: pd.DataFrame) -> Dict[str, np.ndarray]:
     (GAapMax, GAapMin) = (df["GAap"].max(), df["GAap"].min())
     (ACCdvMax, ACCdvMin) = (df["ACCdv"].max(), df["ACCdv"].min())
 
-    GAapThresholds = np.linspace(GAapMin, GAapMax, num=13)
-    ACCdvThresholds = np.linspace(ACCdvMin, ACCdvMax, num=13)
+    GAapThresholds = np.linspace(GAapMin, GAapMax, num=11)
+    ACCdvThresholds = np.linspace(ACCdvMin, ACCdvMax, num=11)
     GYRdvThresholds = np.array([-100, -50, 0, 50, 100])
 
     kmeans = KMeans(n_clusters=2, random_state=0, n_init="auto").fit(
         pd.DataFrame(np.log(df["TotBA"]))
     )
     a, b = kmeans.cluster_centers_
-    TotBAThreshold = np.array([a, (a + b) / 2, b])
+    TotBAThreshold = np.array([(a + b) / 2])
 
     return {
         "GAap": GAapThresholds,
@@ -150,7 +149,9 @@ def binPartitions(
     """
     bins: Dict[str, np.ndarray] = {}
     for k, v in thresholds.items():
-        bins[k] = np.digitize(np.ravel(df[k]), np.ravel(v))
+        bins[k] = np.bincount(
+            np.digitize(np.ravel(df[k]), np.ravel(v)), minlength=len(v) + 1
+        )
 
     return bins
 
@@ -194,15 +195,6 @@ def partitionFullDf(df: pd.DataFrame) -> list[pd.DataFrame]:
     return binned
 
 
-def thresholdsToCenter(thresholds: Dict[str, np.ndarray]) -> Dict[str, np.ndarray]:
-    centers: Dict[str, np.ndarray] = {}
-    for k, v in thresholds.items():
-        t = np.asarray(v, dtype=float)
-        centers[k] = np.asarray([(t[i] + t[i + 1]) / 2 for i in range(len(t) - 1)])
-        print(len(centers[k]))
-    return centers
-
-
 if __name__ == "__main__":
     # example usage
     imported_dfs = importCSVs(Path("./Data/unmoving_test/IMU/"))
@@ -214,11 +206,8 @@ if __name__ == "__main__":
         for df in imported_dfs
     ]
     thresholds = createThresholds(processed_dfs[0])  # global thresholds
-    print(thresholdsToCenter(thresholds))
-    print(len(thresholdsToCenter(thresholds)))
     partitions = partitionFullDf(processed_dfs[0])  # list of 300 ms partitions
     digitizedPartitions = [
         binPartitions(p, thresholds) for p in tqdm(partitions)
     ]  # distributions
-    print(thresholds)
     print(digitizedPartitions[0])
