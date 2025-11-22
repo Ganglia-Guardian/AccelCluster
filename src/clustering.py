@@ -43,7 +43,7 @@ def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
                     np.arange(len(weights[i][k])),
                     weights[i][k],
                     weights[j][k],
-                )
+                ) / (len(weights[i][k]))
             S[i, j] = -((dEM / 4) ** 2)
             dEM = 0
     return S
