@@ -14,11 +14,12 @@ from importCSV import (
     createThresholds,
     partitionFullDf,
     binPartitions,
+    thresholdsToCenter,
 )
 
 
 def computeSimilarities(
-    distributions: Dict[str, np.ndarray], weights: list[Dict[str, np.ndarray]]
+    thresholds: Dict[str, np.ndarray], weights: list[Dict[str, np.ndarray]]
 ) -> np.matrix:
     """
     distributions: The global thresholds calculated for the signals.
@@ -28,6 +29,19 @@ def computeSimilarities(
     Use EMD (Wasserstein Distance) to compute the similarity between bins. In the paper, they compute EMD for each feature
     and sum them together, there is an n'th dimensional Wasserstein Distance which might prove more accurate than current approach
     """
+    distributions = thresholdsToCenter(thresholds)
+    dEM = 0
+    n = len(weights)
+    S = np.matrix(np.zeros((n, n), dtype=float))
+    for i in range(n):
+        for j in range(i, n):
+            for k, _ in weights[i].items():
+                dEM += wasserstein_distance(
+                    distributions[k], distributions[k], weights[i][k], weights[j][k]
+                )
+            S[i][j] = -((dEM / 4) ** 2)
+            dEM = 0
+    return S
 
 
 def cluster(S: np.matrix) -> AffinityPropagation:
