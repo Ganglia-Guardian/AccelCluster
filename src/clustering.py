@@ -1,4 +1,5 @@
 from sklearn.cluster import AffinityPropagation
+import matplotlib.pyplot as plt
 import pickle
 from typing import Dict
 from scipy.stats import wasserstein_distance
@@ -52,6 +53,38 @@ def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
     return S
 
 
+def plot_columns_stacked(df, x=None, figsize=(10, 2.5), lw=1.5):
+    """
+    df: pandas DataFrame
+    x: None -> use df.index, or a column name to use as x-axis
+    figsize: width, height-per-row (scaled by number of columns)
+    """
+    print("plotting")
+    cols = df.columns if x is None else [c for c in df.columns if c != x]
+    n = len(cols)
+
+    xvals = df.index if x is None else df[x]
+
+    fig, axes = plt.subplots(
+        nrows=n,
+        ncols=1,
+        sharex=True,
+        figsize=(figsize[0], figsize[1] * n),
+        constrained_layout=True,
+    )
+
+    if n == 1:
+        axes = [axes]
+
+    for ax, col in zip(axes, cols):
+        ax.plot(xvals, df[col], linewidth=lw)
+        ax.set_ylabel(col)
+        ax.grid(True, alpha=0.3)
+
+    axes[-1].set_xlabel(x if x is not None else "index")
+    plt.show()
+
+
 def cluster(S: np.ndarray) -> AffinityPropagation:
     """
     S: similarity matrix
@@ -63,10 +96,11 @@ def cluster(S: np.ndarray) -> AffinityPropagation:
 
 
 if __name__ == "__main__":
-    # imported_dfs = importCSVs(Path("./Data/IMU"))
-    # imported_df = list(importCSVs(Path("./Data/unmoving_test/IMU/")))[0]
-    # processed_df = imported_df.pipe(filterCSV).pipe(packToDf).pipe(timestampConversion)
-    # processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
+    imported_dfs = importCSVs(Path("./Data/IMU"))
+    imported_df = list(importCSVs(Path("./Data/unmoving_test/IMU/")))[0]
+    processed_df = imported_df.pipe(filterCSV).pipe(packToDf).pipe(timestampConversion)
+    processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
+    plot_columns_stacked(processed_df)
     # thresholds = createThresholds(processed_df)  # global thresholds
     # partitions = partitionFullDf(processed_df)  # list of 300 ms partitions
     # digitizedPartitions = [
@@ -75,5 +109,5 @@ if __name__ == "__main__":
     # # print(digitizedPartitions[0])
     # S = computeSimilarities(digitizedPartitions)
     # np.savetxt("s.csv", S, delimiter=",")
-    S = np.genfromtxt("s.csv", delimiter=",")
-    cluster(S)
+    # S = np.genfromtxt("s.csv", delimiter=",")
+    # cluster(S)
