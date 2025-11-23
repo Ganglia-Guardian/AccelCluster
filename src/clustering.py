@@ -1,8 +1,11 @@
 from sklearn.cluster import AffinityPropagation
+import pickle
 from typing import Dict
 from scipy.stats import wasserstein_distance
 from pathlib import Path
 from tqdm import tqdm
+from numba import njit, prange, jit
+from numba_progress import ProgressBar
 import numpy as np
 import pandas as pd
 from importCSV import (
@@ -49,28 +52,28 @@ def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
     return S
 
 
-def cluster(S: np.matrix) -> AffinityPropagation:
+def cluster(S: np.ndarray) -> AffinityPropagation:
     """
     S: similarity matrix
     """
-    ##TODO
-    return ""
+    clustering = AffinityPropagation(affinity="precomputed", verbose=True).fit(S)
+    with open("model.pkl", "wb") as f:
+        pickle.dump(clustering, f)
+    return clustering
 
 
 if __name__ == "__main__":
-    imported_dfs = importCSVs(Path("./Data/IMU"))
-    imported_dfs = importCSVs(Path("./Data/unmoving_test/IMU/"))
-    processed_dfs = [
-        df.pipe(filterCSV)
-        .pipe(packToDf)
-        .pipe(timestampConversion)
-        .pipe(getFeatureVector)
-        for df in imported_dfs
-    ]
-    thresholds = createThresholds(processed_dfs[0])  # global thresholds
-    partitions = partitionFullDf(processed_dfs[0])  # list of 300 ms partitions
-    digitizedPartitions = [
-        binPartitions(p, thresholds) for p in tqdm(partitions)
-    ]  # distributions
-    # print(digitizedPartitions[0])
-    computeSimilarities(digitizedPartitions)
+    # imported_dfs = importCSVs(Path("./Data/IMU"))
+    # imported_df = list(importCSVs(Path("./Data/unmoving_test/IMU/")))[0]
+    # processed_df = imported_df.pipe(filterCSV).pipe(packToDf).pipe(timestampConversion)
+    # processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
+    # thresholds = createThresholds(processed_df)  # global thresholds
+    # partitions = partitionFullDf(processed_df)  # list of 300 ms partitions
+    # digitizedPartitions = [
+    #     binPartitions(p, thresholds) for p in tqdm(partitions)
+    # ]  # distributions
+    # # print(digitizedPartitions[0])
+    # S = computeSimilarities(digitizedPartitions)
+    # np.savetxt("s.csv", S, delimiter=",")
+    S = np.genfromtxt("s.csv", delimiter=",")
+    cluster(S)

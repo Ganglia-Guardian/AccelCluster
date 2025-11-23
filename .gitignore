@@ -220,3 +220,5 @@ unprocessed_videos/
 *.jpg
 .jukit
 *.mp4
+s.csv
+*.pkl
