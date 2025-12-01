@@ -50,7 +50,7 @@ def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
                 ) / (len(weights[i][k]))
             S[i, j] = -((dEM / 4) ** 2)
             dEM = 0
-
+    #distance is by nature a symmetric matrix
     S += S.T - np.diag(S)
     return S
 
