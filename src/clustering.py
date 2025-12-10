@@ -1,6 +1,6 @@
 from sklearn.cluster import AffinityPropagation
 import matplotlib.pyplot as plt
-import pickle
+from pickle import dump
 from typing import Dict
 from scipy.stats import wasserstein_distance
 from pathlib import Path
@@ -93,7 +93,7 @@ def cluster(S: np.ndarray) -> AffinityPropagation:
     """
     clustering = AffinityPropagation(affinity="precomputed", verbose=True).fit(S)
     with open("model.pkl", "wb") as f:
-        pickle.dump(clustering, f)
+        dump(clustering, f)
     return clustering
 
 
@@ -103,13 +103,12 @@ if __name__ == "__main__":
     processed_df = imported_df.pipe(filterCSV).pipe(packToDf).pipe(timestampConversion)
     processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
     plot_columns_stacked(processed_df)
-    # thresholds = createThresholds(processed_df)  # global thresholds
-    # partitions = partitionFullDf(processed_df)  # list of 300 ms partitions
-    # digitizedPartitions = [
-    #     binPartitions(p, thresholds) for p in tqdm(partitions)
-    # ]  # distributions
-    # # print(digitizedPartitions[0])
-    # S = computeSimilarities(digitizedPartitions)
-    # np.savetxt("s.csv", S, delimiter=",")
-    # S = np.genfromtxt("s.csv", delimiter=",")
-    # cluster(S)
+    thresholds = createThresholds(processed_df)  # global thresholds
+    partitions = partitionFullDf(processed_df)  # list of 300 ms partitions
+    digitizedPartitions = [
+        binPartitions(p, thresholds) for p in tqdm(partitions)
+    ]  # distributions
+    S = computeSimilarities(digitizedPartitions)
+    np.savetxt("s.csv", S, delimiter=",")
+    S = np.genfromtxt("s.csv", delimiter=",")
+    model = cluster(S)

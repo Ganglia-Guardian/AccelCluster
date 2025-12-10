@@ -101,7 +101,8 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     TotBA = np.sqrt(BAap**2 + BAdv**2 + BAml**2)
 
     feature = pd.DataFrame(
-        {"GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA}
+        {"t": df["Timestamp"], "GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA}
+
     )
 
     return feature
@@ -143,7 +144,7 @@ def createThresholds(df: pd.DataFrame) -> Dict[str, np.ndarray]:
 
 def binPartitions(
     df: pd.DataFrame, thresholds: Dict[str, np.ndarray]
-) -> Dict[str, np.ndarray]:
+) -> tuple[float,float, Dict[str, np.ndarray]]:
     """
     Calculate number of entries in each bin
     """
@@ -152,8 +153,7 @@ def binPartitions(
         bins[k] = np.bincount(
             np.digitize(np.ravel(df[k]), np.ravel(v)), minlength=len(v) + 1
         )
-
-    return bins
+    return (df["t"].iloc[0], df["t"].iloc[-1], bins)
 
 
 def labelsFromThresholds(thresholds: np.ndarray):
