@@ -1,6 +1,6 @@
 function [clusterGroups] = getClusterGroups(similarityMatrix, clusterIdx)
-    addpath("C:\Users\gangliagurdian\Desktop\Unsupervised Learning\AccelCluster\Matlab code\Utilities\Offline\Clustering Utilities")
-    threshold = 0.015; % FOR TESTING PURPOSES
+    addpath("C:\Users\gangliagurdian\Desktop\Unsupervised Learning\unsupervised\AccelCluster\Matlab code\Utilities\Offline\Clustering Utilities")
+    threshold = 0.02; % FOR TESTING PURPOSES
     %% Reorder sim matrix: 
     % Get the sorted indices (the original row order)
     [clusters_data_sorted, sorted_indices] = sort(clusterIdx);
@@ -37,6 +37,17 @@ function [clusterGroups] = getClusterGroups(similarityMatrix, clusterIdx)
     
     %% Dendogram
     [full_linkage_matrix] = create_dendrogram( final_matrix , "Dendrogram" ,0.11 , false, '', threshold );
+    answer = 0;
+    while answer ~= 1 && answer ~= 2
+        
+        answer = input("Enter 1 to continue. Enter 2 to change threshold: ");
+        if answer == 2
+            threshold = input("Enter new threshold: ");
+            [full_linkage_matrix] = create_dendrogram( final_matrix , "Dendrogram" ,0.11 , false, '', threshold );
+            answer = 0;
+            continue;
+        end
+    end
 
     %% get groups
     cluster_labels = cluster(full_linkage_matrix, 'cutoff', threshold, 'Criterion', 'distance');
@@ -51,5 +62,7 @@ function [clusterGroups] = getClusterGroups(similarityMatrix, clusterIdx)
     clusterGroups = sortrows(cluster_groups_table, 'Group');
     disp(clusterGroups);
     writetable(clusterGroups, 'cluster_groups_matlab.csv');
+    dendogram_information = [threshold, NaN, NaN; full_linkage_matrix];
+    writematrix(dendogram_information, 'linkage_matlab.csv');
 end
 
