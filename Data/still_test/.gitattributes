@@ -1,0 +1,2 @@
+Harp-Motion2025-09-15T08_33_43.csv filter=lfs diff=lfs merge=lfs -text
+test_copy_gh_2025-09-15T08_33_43.avi filter=lfs diff=lfs merge=lfs -text
