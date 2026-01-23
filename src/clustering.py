@@ -21,7 +21,9 @@ from importCSV import (
 )
 
 
-def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
+def computeSimilarities(
+    weights: list[Dict[str, np.ndarray]] | list[tuple[float, float, Dict[str, np.ndarray]]]
+) -> np.ndarray:
     """
     distributions: The global thresholds calculated for the signals.
 
@@ -40,14 +42,16 @@ def computeSimilarities(weights: list[Dict[str, np.ndarray]]) -> np.ndarray:
     print(n)
     S = np.zeros((n, n), dtype=float)
     for i in tqdm(range(n)):
+        bins_i = weights[i][2] if isinstance(weights[i], tuple) else weights[i]
         for j in range(i, n):
-            for k, _ in weights[i].items():
+            bins_j = weights[j][2] if isinstance(weights[j], tuple) else weights[j]
+            for k, _ in bins_i.items():
                 dEM += wasserstein_distance(
-                    np.arange(len(weights[i][k])),
-                    np.arange(len(weights[i][k])),
-                    weights[i][k],
-                    weights[j][k],
-                ) / (len(weights[i][k]))
+                    np.arange(len(bins_i[k])),
+                    np.arange(len(bins_i[k])),
+                    bins_i[k],
+                    bins_j[k],
+                ) / (len(bins_i[k]))
             S[i, j] = -((dEM / 4) ** 2)
             dEM = 0
     #distance is by nature a symmetric matrix
