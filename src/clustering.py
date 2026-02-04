@@ -102,8 +102,9 @@ def cluster(S: np.ndarray) -> AffinityPropagation:
 
 
 if __name__ == "__main__":
-    imported_dfs = importCSVs(Path("./Data/IMU"))
-    imported_df = list(importCSVs(Path("./Data/unmoving_test/IMU/")))[0]
+    # imported_dfs = importCSVs(Path("./Data/still_test"))
+    imported_df = list(importCSVs(Path("./Data/still_test/")))[0]
+    print(imported_df.head())
     processed_df = imported_df.pipe(filterCSV).pipe(packToDf).pipe(timestampConversion)
     processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
     plot_columns_stacked(processed_df)

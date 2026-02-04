@@ -166,6 +166,6 @@ def main() -> None:
     for label_df in label_groups:
         classToVideo(label_df, args.video, out_dir=args.out_dir)
 
-
+#uv run src/clusterToVideo.py --imu-dir=./Data/still_test/ --video=./Data/test_copy_gh_2025-09-15T08_33_43.avi
 if __name__ == "__main__":
     main()
