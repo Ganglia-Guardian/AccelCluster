@@ -18,12 +18,20 @@ I recommend following these [instructions](https://code.visualstudio.com/docs/re
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv python install
 ```
-Clone this repository and navigate to that directory, then:
+Before cloning, ensure that ```git-lfs``` is installed:
 
 ```
-uv sync
+sudo apt install git-lfs
 ```
-Each file can be ran independently with 
+
+Clone this repository and navigate to that directory, be sure to ```checkout``` to this branch:
+
+```
+git clone git@github.com:Ganglia-Guardian/AccelCluster.git
+cd AccelCluster
+git checkout py_rewrite
+```
+The run  ```uv sync``` to get all the dependencies on the project. Each file can be ran independently with 
 
 ```
 uv run file.py
