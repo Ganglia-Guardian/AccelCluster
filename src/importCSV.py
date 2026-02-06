@@ -10,18 +10,23 @@ import numpy as np
 from tqdm import tqdm
 
 
-def importCSVs(data_path: Path) -> Iterator[pd.DataFrame]:
+def importCSVsWithPaths(data_path: Path) -> Iterator[tuple[Path, pd.DataFrame]]:
     """
-    Import Ragged CSVs as dataframes
+    Import ragged CSVs as (path, dataframe) tuples.
     """
     csvs = data_path.glob("**/*.csv")
-    imported_dfs = []
     for f in csvs:
         df = pd.read_csv(f, header=None, names=range(13))
         df.columns = df.iloc[0]
         df = df.drop(0)
-        imported_dfs.append(df)
-    return iter(imported_dfs)
+        yield f, df
+
+
+def importCSVs(data_path: Path) -> Iterator[pd.DataFrame]:
+    """
+    Import ragged CSVs as dataframes.
+    """
+    return (df for _, df in importCSVsWithPaths(data_path))
 
 
 def filterCSV(df: pd.DataFrame) -> pd.DataFrame:

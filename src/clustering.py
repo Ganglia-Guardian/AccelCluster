@@ -22,7 +22,9 @@ from importCSV import (
 
 
 def computeSimilarities(
-    weights: list[Dict[str, np.ndarray]] | list[tuple[float, float, Dict[str, np.ndarray]]]
+    weights: (
+        list[Dict[str, np.ndarray]] | list[tuple[float, float, Dict[str, np.ndarray]]]
+    ),
 ) -> np.ndarray:
     """
     distributions: The global thresholds calculated for the signals.
@@ -54,7 +56,7 @@ def computeSimilarities(
                 ) / (len(bins_i[k]))
             S[i, j] = -((dEM / 4) ** 2)
             dEM = 0
-    #distance is by nature a symmetric matrix
+    # distance is by nature a symmetric matrix
     S += S.T - np.diag(S)
     return S
 
@@ -91,12 +93,14 @@ def plot_columns_stacked(df, x=None, figsize=(10, 2.5), lw=1.5):
     plt.show()
 
 
-def cluster(S: np.ndarray) -> AffinityPropagation:
+def cluster(S: np.ndarray, model_path: Path = Path("model.pkl")) -> AffinityPropagation:
     """
     S: similarity matrix
     """
     clustering = AffinityPropagation(affinity="precomputed", verbose=True).fit(S)
-    with open("model.pkl", "wb") as f:
+    model_path = model_path.resolve()
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    with model_path.open("wb") as f:
         dump(clustering, f)
     return clustering
 
