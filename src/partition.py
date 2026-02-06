@@ -3,6 +3,9 @@ from tqdm import tqdm
 import shlex
 import argparse
 import subprocess
+import pandas as pd
+import csv
+import re
 
 """
 Structure:
@@ -18,9 +21,130 @@ def cutVideo(time: int, group: Path) -> list:
     Cuts the video at the appropriate time and returns a list of what fractions 
     of the originals remain to be able to cut the motion data and timestamps
     """
+
+    # subgroups will contain directories within the group
+    subgroups = [folder for folder in group.iterdir() if folder.is_dir()]
+
+    # If there are multiple recordings in a group (e.g. two one-hour recordings of the same week/arena):
+    if len(subgroups) > 1:
+        time_left = time # Will track how much time is left to read
+        for folder in subgroups:
+            video_path = next(folder.glob("*.avi"))
+            data_path = next(folder.glob("*.csv"))
+            
+            ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 {str(video_path.resolve())}'
+            proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
+            duration = proc.stdout.decode()
+            duration = int(re.findall('\d+', duration)[0])
+
+            with open(data_path, "r") as in_file, open(folder / "output.csv", "w", newline="") as out_file:
+                file_reader = csv.reader(in_file)
+                file_writer = csv.writer(out_file)
+
+                # Gets the header and finds which column has the timestamps
+                header = next(file_reader)
+                ts_loc = header.index("Timestamp")
+                file_writer.writerow(header)
+
+                # Extracts the first timestamp from the first row
+                first_row = next(file_reader)
+                start_ts = float(first_row[ts_loc])
+
+                # Computes end timestamp. The end ts will be restricted by the duration of the video or to how much time is left -- whichever is smaller
+                # The end ts should only be restricted by the time left on the final iteration.
+                end_ts = start_ts + min(duration, time_left)
+
+                # Tracks current ts and row
+                curr_ts = start_ts
+                curr_row = first_row
+                end_file = False
+
+                while curr_ts < end_ts and end_file == False:
+                    # Writes row that was just checked for timestamp in range by the while statement
+                    file_writer.writerow(curr_row)
+
+                    try:
+                        # Loads next row and next timestamp
+                        curr_row = next(file_reader)
+                        curr_ts = float(curr_row[ts_loc])
+                        if curr_ts >= end_ts:
+                            time_left -= curr_ts - start_ts
+
+                    except StopIteration:
+                        # Until we reach the end of the file
+                        end_file = True
+                        time_read = curr_ts - start_ts
+                        time_left -= time_read
+
+            # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
+            test_outpath = folder / "output.avi" # temporary name -- change later
+            ffmpeg_cmd = f'ffmpeg -v error -t {min(duration, curr_ts - start_ts)} -i {str(video_path.resolve())} -c copy {test_outpath}'
+            subprocess.run(shlex.split(ffmpeg_cmd))
+
+            if time_left <= 0:
+                break
+
+    # If there is only one recording for that week/arena:
+    elif len(subgroups) == 1:
+        # Gets the video and data paths for use later
+        video_path = next(subgroups[0].glob("*.avi"))
+        data_path = next(subgroups[0].glob("*.csv"))
+
+        # Gets the video duration and converts it to an int
+        ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 {str(video_path.resolve())}'
+        proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
+        duration = proc.stdout.decode()
+        duration = int(re.findall('\d+', duration)[0])
+        
+        # Finding the starting timestamp to calculate where the last timestamp should be in the data
+        with open(data_path, "r") as in_file, open(subgroups[0] / "output.csv", "w", newline="") as out_file:
+            file_reader = csv.reader(in_file)
+            file_writer = csv.writer(out_file)
+
+            # Gets the header and finds which column has the timestamps
+            header = next(file_reader)
+            ts_loc = header.index("Timestamp")
+            file_writer.writerow(header)
+
+            # Extracts the first timestamp from the first row
+            first_row = next(file_reader)
+            start_ts = float(first_row[ts_loc])
+
+            # Computes end timestamp, restricted by the duration of the video, in case it is shorter (it should in general not be)
+            end_ts = start_ts + min(time, duration)
+
+            # Tracks current ts and row
+            curr_ts = start_ts
+            curr_row = first_row
+            end_file = False
+
+            while curr_ts < end_ts and end_file == False:
+                # Writes row that was just checked for timestamp in range by the while statement
+                file_writer.writerow(curr_row)
+
+                try:
+                    # Loads next row and next timestamp
+                    curr_row = next(file_reader)
+                    curr_ts = float(curr_row[ts_loc])
+
+                except StopIteration:
+                    # Unless we reach the end of the file
+                    end_file = True
+                    time_diff = end_ts - curr_ts
+                    time -= time_diff
+                    print(f"Warning: end of CSV file reached. {int(time_diff)} seconds left to read.\n" +
+                           "If this number is large, check the total length of the data provided against the 'hours' argument for partitioning.\n")
+        
+        # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
+        test_outpath = subgroups[0] / "output.avi" # temporary name -- change later
+        ffmpeg_cmd = f'ffmpeg -v error -t {time} -i {str(video_path.resolve())} -c copy {test_outpath}'
+        subprocess.run(shlex.split(ffmpeg_cmd))
     
+    else:
+        print(f"Empty group: {group}\n")
 
-
+def _hoursToSeconds(time: int) -> int:
+    return time * 60 * 60
 
 
 def main() -> None:
@@ -29,19 +153,23 @@ def main() -> None:
     )
     parser.add_argument(
         "--hours",
-        type=int,
+        type=float,
         required=True,
         help="How much data to process (in hours)"
     )
     args = parser.parse_args()
 
+    # separates the data into the respective weeks/arenas (depends on if testing wildtype or mitopark)
     data_path = Path("./Data")
     data_groups = list(data_path.iterdir())
-    print(data_groups)
+    data_groups = [group for group in data_groups if group.is_dir()]
 
     hours_per_group = args.hours / len(data_groups)
+    seconds_per_group = _hoursToSeconds(hours_per_group)
 
-    cutVideo(hours_per_group, data_groups[0])
+    # cuts the video in each group
+    for group in data_groups:
+        cutVideo(seconds_per_group, group)
 
 
 
