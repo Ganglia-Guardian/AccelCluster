@@ -1,4 +1,4 @@
-- [ ] Introduce sanity checks to the outputted video files (frames, total run time etc.)
+- [x] Introduce sanity checks to the outputted video files (frames, total run time etc.)
 - [ ] Calculate std. div. of each cluster for the TBAccel
 - [ ] Get a perf report on the execution (particularly, RAM usage)
 - [ ] Test against matlab
