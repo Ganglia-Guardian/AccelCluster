@@ -77,18 +77,23 @@ def main() -> None:
         raw_df.pipe(filterCSV)
         .pipe(packToDf)
         .pipe(timestampConversion)
+        .pipe(getFeatureVector)
     )
-    processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
+    # processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
     thresholds = createThresholds(processed_df)
     partitions = partitionFullDf(processed_df)
     digitized_partitions = [binPartitions(p, thresholds) for p in partitions]
 
-    similarities = computeSimilarities(digitized_partitions)
+    similarities, preference = computeSimilarities(
+        digitized_partitions, return_preference=True
+    )
     similarity_path = outputs["similarities"] / f"{dataset_id}_similarity.csv"
+    similarity_path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(similarity_path, similarities, delimiter=",")
 
     model_path = outputs["models"] / f"{dataset_id}_model.pkl"
-    model = cluster(similarities, model_path=model_path)
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    model = cluster(similarities, model_path=model_path, preference=preference)
 
     labels_with_times = getLabelsWithTimes(model, digitized_partitions)
     labels_with_times = labels_with_times.copy()

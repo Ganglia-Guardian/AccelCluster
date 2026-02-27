@@ -19,7 +19,7 @@ def preprocessForOverlay(video: Path) -> Path:
     path_str = str(video.resolve())
     output_path = video.with_name(f"test_copy_{video.name}")
 
-    ffmpeg_command = f'ffmpeg -i {path_str} -ss 00:00:00 -to 00:30:00 -vf "fps=10" {str(output_path.resolve())}'
+    ffmpeg_command = f'ffmpeg -i {path_str} -ss 00:00:00 -to 00:30:00 -vf "fps=30" {str(output_path.resolve())}'
     subprocess.run(shlex.split(ffmpeg_command))
 
     # check that the file exists

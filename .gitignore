@@ -222,4 +222,4 @@ unprocessed_videos/
 s.csv
 *.pkl
 segments/
-outputs
+outputs/
