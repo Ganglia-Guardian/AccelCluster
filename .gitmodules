@@ -1,0 +1,3 @@
+[submodule "lab_data"]
+	path = lab_data
+	url = git@github.com:Ganglia-Guardian/lab_data.git
