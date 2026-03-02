@@ -150,7 +150,7 @@ def cluster(
     S: similarity matrix
     """
     clustering = AffinityPropagation(
-        affinity="precomputed", verbose=True, preference=preference
+        affinity="precomputed", verbose=1, preference=preference, max_iter = 1000, convergence_iter = 100
     ).fit(S)
     model_path = model_path.resolve()
     model_path.parent.mkdir(parents=True, exist_ok=True)

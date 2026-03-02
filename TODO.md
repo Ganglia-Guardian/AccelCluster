@@ -7,7 +7,7 @@
 - [ ] Elaborate in read me the project set up (actually document)
 ## Improvements
 - [ ] Move to high performance columnar data file format (arrow + parquet)
-- [ ] Add parallelization to the S matrix computation
+- [x] Add parallelization to the S matrix computation
 ## New Stuff
 - [ ] xgdboost tree using the the disease progression as label to classify macro time series
 - [ ] Using Hidden Markov Model to detect deviation from normal dynamics

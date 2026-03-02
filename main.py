@@ -61,6 +61,12 @@ def main() -> None:
         default=Path("./outputs"),
         help="Base output directory for pipeline artifacts.",
     )
+    parser.add_argument(
+        "--similarity-matrix",
+        type=Path,
+        default=None,
+        help="Optional path to a precomputed similarity matrix CSV to use instead of recomputing similarities.",
+    )
     args = parser.parse_args()
 
     outputs = _ensure_output_dirs(args.out_dir.resolve())
@@ -84,12 +90,33 @@ def main() -> None:
     partitions = partitionFullDf(processed_df)
     digitized_partitions = [binPartitions(p, thresholds) for p in partitions]
 
-    similarities, preference = computeSimilarities(
-        digitized_partitions, return_preference=True
-    )
-    similarity_path = outputs["similarities"] / f"{dataset_id}_similarity.csv"
-    similarity_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savetxt(similarity_path, similarities, delimiter=",")
+    if args.similarity_matrix is not None:
+        similarity_path = args.similarity_matrix.resolve()
+        if not similarity_path.exists():
+            raise FileNotFoundError(
+                f"Similarity matrix not found: {similarity_path}"
+            )
+        similarities = np.genfromtxt(similarity_path, delimiter=",")
+        if similarities.ndim == 1:
+            similarities = np.atleast_2d(similarities)
+        if similarities.ndim != 2 or similarities.shape[0] != similarities.shape[1]:
+            raise ValueError(
+                f"Similarity matrix must be square, got shape {similarities.shape}"
+            )
+        expected_size = len(digitized_partitions)
+        if similarities.shape[0] != expected_size:
+            raise ValueError(
+                "Similarity matrix shape does not match the number of partitions: "
+                f"{similarities.shape[0]} != {expected_size}"
+            )
+        preference = None
+    else:
+        similarities, preference = computeSimilarities(
+            digitized_partitions, return_preference=True
+        )
+        similarity_path = outputs["similarities"] / f"{dataset_id}_similarity.csv"
+        similarity_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savetxt(similarity_path, similarities, delimiter=",")
 
     model_path = outputs["models"] / f"{dataset_id}_model.pkl"
     model_path.parent.mkdir(parents=True, exist_ok=True)
