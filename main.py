@@ -93,9 +93,7 @@ def main() -> None:
     if args.similarity_matrix is not None:
         similarity_path = args.similarity_matrix.resolve()
         if not similarity_path.exists():
-            raise FileNotFoundError(
-                f"Similarity matrix not found: {similarity_path}"
-            )
+            raise FileNotFoundError(f"Similarity matrix not found: {similarity_path}")
         similarities = np.genfromtxt(similarity_path, delimiter=",")
         if similarities.ndim == 1:
             similarities = np.atleast_2d(similarities)
@@ -111,6 +109,7 @@ def main() -> None:
             )
         preference = None
     else:
+        print(f"Partitions entering similarity calculation: {len(digitized_partitions)}")
         similarities, preference = computeSimilarities(
             digitized_partitions, return_preference=True
         )

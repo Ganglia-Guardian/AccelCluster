@@ -16,9 +16,13 @@ def importCSVsWithPaths(data_path: Path) -> Iterator[tuple[Path, pd.DataFrame]]:
     """
     csvs = data_path.glob("**/*.csv")
     for f in csvs:
+        if f.name.endswith(".metadata.csv"):
+            continue
         df = pd.read_csv(f, header=None, names=range(13))
         df.columns = df.iloc[0]
         df = df.drop(0)
+        if "RegisterAddress" not in df.columns:
+            continue
         yield f, df
 
 
@@ -33,6 +37,8 @@ def filterCSV(df: pd.DataFrame) -> pd.DataFrame:
     """
     Takes individual pandas dataframes and return only the registers of interest
     """
+    df = df.copy()
+    df["RegisterAddress"] = pd.to_numeric(df["RegisterAddress"], errors="coerce")
     filtered = df[df["RegisterAddress"].isin([34, 35, 37])]
     assert isinstance(filtered, pd.DataFrame), "filtered is not a dataframe"
     return filtered
@@ -72,7 +78,9 @@ def timestampConversion(df: pd.DataFrame) -> pd.DataFrame:
     """
     Center the time stamp column to start at 0
     """
-    df = df.dropna()
+    df = df.copy()
+    df["Timestamp"] = pd.to_numeric(df["Timestamp"], errors="coerce")
+    df = df.dropna(subset=["Timestamp"])
     df["Timestamp"] = df["Timestamp"] - df["Timestamp"].min()
     return df
 
@@ -95,6 +103,10 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
 
     The size of the median filter is not noted in the paper either, need to check with Tang
     """
+    df = df.copy()
+    numeric_cols = ["Timestamp", "Acc_X", "Acc_Y", "Acc_Z", "Gyro_X"]
+    df[numeric_cols] = df[numeric_cols].apply(pd.to_numeric, errors="coerce")
+    df = df.dropna(subset=numeric_cols)
     sos = butter(N=4, Wn=0.5, btype="high", output="sos")
     BAap = sosfiltfilt(sos, median_filter(df["Acc_Z"].to_numpy(dtype=float), size=3))
     BAdv = sosfiltfilt(sos, median_filter(df["Acc_X"].to_numpy(dtype=float), size=3))
@@ -106,8 +118,13 @@ def getFeatureVector(df: pd.DataFrame) -> pd.DataFrame:
     TotBA = np.sqrt(BAap**2 + BAdv**2 + BAml**2)
 
     feature = pd.DataFrame(
-        {"t": df["Timestamp"], "GAap": GAap, "ACCdv": ACCdv, "GYRdv": GYRdv, "TotBA": TotBA}
-
+        {
+            "t": df["Timestamp"],
+            "GAap": GAap,
+            "ACCdv": ACCdv,
+            "GYRdv": GYRdv,
+            "TotBA": TotBA,
+        }
     )
 
     return feature
@@ -149,7 +166,7 @@ def createThresholds(df: pd.DataFrame) -> Dict[str, np.ndarray]:
 
 def binPartitions(
     df: pd.DataFrame, thresholds: Dict[str, np.ndarray]
-) -> tuple[float,float, Dict[str, np.ndarray]]:
+) -> tuple[float, float, Dict[str, np.ndarray]]:
     """
     Calculate number of entries in each bin
     """
