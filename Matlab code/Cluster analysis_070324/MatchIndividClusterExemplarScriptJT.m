@@ -77,7 +77,8 @@ imagesc(matchinglibrary.exemplars)
 
 matchindividclstexempresults = [];
 matchindividclstexempresults = struct;
-
+cluster_mins = [];
+p=1;
 for z=1:sum(~cellfun(@isempty,{importedmat.name}))
     targetcluster=0;
 
@@ -118,11 +119,12 @@ for z=1:sum(~cellfun(@isempty,{importedmat.name}))
                     
                     
                     for y=1:length(matchinglibrary.exemplars(:,1))
-                        outcome(y,1)=emd(testexemplar,exemplarset(y,:),[1 10;11 22;23 28;29 30]);
+                        outcome(y,1)=emd(testexemplar,exemplarset(y,:),[1 11;12 22;23 28;29 30]);
                     end
                     
                     if any(outcome(targetcluster,1)==min(outcome(:,1))) %& unique(ProcessInput.thresh30bot <= testexemplar(1,30)) & unique(ProcessInput.thresh30top >= testexemplar(1,30)) %outHist(1,30)
                         redoclustermatch(m,k)=1;
+                        cluster_mins(end + 1,1) = min(outcome(:,1));
                     else
                         redoclustermatch(m,k)=0;
                     end
