@@ -1,19 +1,20 @@
-clear; clc;
+close all; clear; clc;
+
+%% Add paths
 
 % Get full path of current file
 steamlinedFilePath = mfilename('fullpath');
 
 % Get folder path of pipeline
 [currentFolder, ~, ~] = fileparts(steamlinedFilePath);
-[parentFolder, ~, ~] = fileparts(currentFolder);
+[baseParentFolder, ~, ~] = fileparts(currentFolder);
+[parentFolder, ~, ~] = fileparts(baseParentFolder);
 disp(['Full path: ', steamlinedFilePath]);
 disp(['Folder only: ', parentFolder]);
 
 % go to folder with raw csv files to process
 origin = parentFolder; % added 6/10/2025 by Hadent for easier implementation ( NO NEED TO CHANGE )
-addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline')))
 addpath(genpath(strcat(origin,'\Matlab code\Utilities\Online')))
-addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline\Clustering Utilities')))
 
 %% Load files
 f = dir('*.mat');
