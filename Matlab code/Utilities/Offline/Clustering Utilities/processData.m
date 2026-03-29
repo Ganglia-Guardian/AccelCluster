@@ -23,22 +23,22 @@ acc = data{sessionID,1}(:,3:5) .*(ac_rng / 32768);
 gyr = data{sessionID,1}(:,6:8) .*(gyr_rng / 32768);
 
 % filtering
-x = medfilt1(acc(:,1),7);
-y = medfilt1(-acc(:,2),7); % Add Negative sign to correct the orientation "-" 05/18/19 by Zirong 
-z = medfilt1(acc(:,3),7);
+x = myMedFilt1(acc(:,1),7);
+y = myMedFilt1(-acc(:,2),7); % Add Negative sign to correct the orientation "-" 05/18/19 by Zirong 
+z = myMedFilt1(acc(:,3),7);
 
-x_gyro = medfilt1(gyr(:,1),7);
-y_gyro = medfilt1(gyr(:,2),7);
-z_gyro = medfilt1(gyr(:,3),7);
+x_gyro = myMedFilt1(gyr(:,1),7);
+y_gyro = myMedFilt1(gyr(:,2),7);
+z_gyro = myMedFilt1(gyr(:,3),7);
 
 % BA component for the cutoff value calculation
 % 1st order butterworth filter normalized to half the sampling frequency
 f_cut = 0.5; % cutoff frequency in Hertz
-[b,a] = butter (1, f_cut/(fs/2), 'high'); % 1st order highpass butterworth normalized
+%[b,a] = butter_highpass_manual (1, f_cut/(fs/2), 'high'); % 1st order highpass butterworth normalized
 % the Body acceleration signals
-x_BA = filtfilt(b, a, x);
-y_BA = filtfilt(b, a, y);
-z_BA = filtfilt(b, a, z);
+x_BA = butter_highpass_manual(x, f_cut, fs);
+y_BA = butter_highpass_manual(y, f_cut, fs);
+z_BA = butter_highpass_manual(z, f_cut, fs);
 x_GA = x - x_BA;
 y_GA = y - y_BA;
 z_GA = z - z_BA;
@@ -71,5 +71,39 @@ end
 save([savePath filename '_' num2str(sessionID) '_processed.mat'], 'Sensor');
 
 
+end
+
+function y = myMedFilt1(x, w)
+    % Simple 1-D median filter (replicates 'medfilt1' behavior for odd window sizes)
+    n = length(x);
+    y = zeros(size(x));
+    half = floor(w/2);
+    for i = 1:n
+        left = max(1, i - half);
+        right = min(n, i + half);
+        y(i) = median(x(left:right));
+    end
+end
+
+function y = butter_highpass_manual(x, fc, fs)
+    % 1st-order Butterworth high-pass filter (manual implementation)
+    % x: signal
+    % fc: cutoff frequency (Hz)
+    % fs: sampling frequency (Hz)
+
+    % Pre-warp for bilinear transform
+    K = tan(pi * fc / fs);
+    norm_factor = 1 / (1 + K);
+
+    % High-pass coefficients
+    b0 = 1 * norm_factor;
+    b1 = -1 * norm_factor;
+    a1 = (1 - K) * norm_factor;
+
+    y = zeros(size(x));
+    % Apply difference equation (like a direct form I)
+    for n = 2:length(x)
+        y(n) = b0*x(n) + b1*x(n-1) - a1*y(n-1);
+    end
 end
 

@@ -1,0 +1,7 @@
+Part 1: 1.7353 seconds
+MaxPossibleArrayBytes: 9.348522e+09 bytes
+MemAvailableAllArrays: 9.348522e+09 bytes
+MemUsedMATLAB: 3.094721e+09 bytes
+Available virtual address space: 1.4066e+14
+Available system memory: 9.3486e+09
+Available physical memory: 4.1484e+09
