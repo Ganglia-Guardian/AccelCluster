@@ -94,6 +94,9 @@ for z = 1:numel(importedmat)
     ref_name = importedmat(list).name;
     test_name = importedmat(z).name;
     
+    num_matches = size(assignment, 1);
+    sgtitle(['Matching Results | Matches: ', num2str(num_matches)]);
+
     subplot(1,2,1);
     data_matrix = ref_ex(ref_ids,:);
     imagesc(data_matrix);

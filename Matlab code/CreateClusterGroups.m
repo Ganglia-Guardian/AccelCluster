@@ -21,6 +21,6 @@ addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline\Clustering Utiliti
 
 %% Get from session_1_out
 
-load("session_1_out_open_arena.mat", "Clusters")
+load("session_1_out", "Clusters")
 
 getClusterGroups(Clusters.sim, Clusters.idx)

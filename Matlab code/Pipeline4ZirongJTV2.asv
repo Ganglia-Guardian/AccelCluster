@@ -27,7 +27,8 @@ for i=1:sum(~cellfun(@isempty,{importedcsv.name})) %print out content of structu
     elseif contains(importedcsv(i).name, "timestamp", IgnoreCase=true)
         camlist = i;
     else
-        fprintf("Error: no files with \"motion\" or timestamp")
+        fprintf("Error: no files with ""motion"" or ""timestamp"" in the title")
+        return
     end
 end
 
@@ -41,7 +42,8 @@ end
 %camlist = 2; %input array of positions to process for CamTruncJT function, have importedcsv loaded in workspace
 
 %% Prompt for pairing input information
-pairlist = [1,2]; %input array of positions to process for AccTruncJT function, have importedcsv loaded in workspace
+%pairlist = [1,2]; %input array of positions to process for AccTruncJT function, have importedcsv loaded in workspace
+pairlist = [list, camlist];
 
 %% Process motion and basestation input/output data
 
@@ -78,6 +80,26 @@ savefig('Figure 1_QC.fig');
 
 fileid = 1; %input array of positions to process for AccTruncJT function, have importedcsv loaded in workspace
 
+%added on 3/27 to monitor memory usage
+mvp = memory
+[uservp,sysvp] = memory
+disp('Available virtual address space: ')
+disp(sysvp.VirtualAddressSpace.Available)
+disp('Available system memory: ')
+disp(sysvp.SystemMemory.Available)
+disp('Available physical memory: ')
+disp(sysvp.PhysicalMemory.Available)% Open a file for writing
+
+fileID = fopen('RAM_report.txt', 'a');
+fprintf(fileID, '\nPre VPAPP\n');
+fprintf(fileID, 'MaxPossibleArrayBytes: %e bytes\n', mvp.MaxPossibleArrayBytes);
+fprintf(fileID, 'MemAvailableAllArrays: %e bytes\n', mvp.MemAvailableAllArrays);
+fprintf(fileID, 'MemUsedMATLAB: %e bytes\n', mvp.MemUsedMATLAB);
+fprintf(fileID, 'Available virtual address space: %.4e\n', sysvp.VirtualAddressSpace.Available);
+fprintf(fileID, 'Available system memory: %.4e\n', sysvp.SystemMemory.Available);
+fprintf(fileID, 'Available physical memory: %.4e\n', sysvp.PhysicalMemory.Available);
+fclose(fileID);
+
 [Clusters, Sensor]=VPAPPZirong(pairedextractedacced,fileid)  %200_4_1000
 % [Clusters, Sensor]=VPAPPZirong_200_4_1000(pairedextractedacced,fileid)  %can only get
 % [Clusters, Sensor]=VPAPPZirong_500_16_2000(pairedextractedacced,fileid)  %can only get
@@ -107,6 +129,30 @@ imagesc(Library.exemplars)
 savefig('Figure 2_clusters.fig');
 
 save('Library',"Library")
+
+%%%%
+% ---- EXPORT what goes into Figure 2 to Excel ----
+X = Library.exemplars;
+
+% Create readable row/column labels (optional but nice)
+rowNames = strcat("Row_", string(1:size(X,1)))';
+colNames = strcat("Col_", string(1:size(X,2)));
+
+% Convert to table so Excel has headers
+T = array2table(X, "VariableNames", colNames);
+T = addvars(T, rowNames, "Before", 1, "NewVariableNames", "RowID");
+
+% Write to Excel
+excelFile = fullfile(pwd, "Figure2_exemplars.xlsx");
+writetable(T, excelFile, "Sheet", "Figure2_Data");
+
+fprintf("Exported Figure 2 data to: %s\n", excelFile);
+
+% (Optional) also export raw matrix without headers to a second sheet
+writematrix(X, excelFile, "Sheet", "RawMatrix");
+
+disp(fieldnames(Library))
+%%%%
 
 %% USE BELOW WHEN YOU HAVE REGISTER 35 IN YOU MOTION DATA FILE (CAM INPUT DI1)
 

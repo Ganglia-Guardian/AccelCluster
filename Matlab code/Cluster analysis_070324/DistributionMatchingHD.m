@@ -118,6 +118,9 @@ for z = 1:numDatasets
     test_ids = assignment(:,2);
 
     figure;
+    
+    num_matches = size(assignment, 1);
+    sgtitle(['Matching Results | Matches: ', num2str(num_matches)]);
 
     % Reference clusters
     subplot(1,2,1);
