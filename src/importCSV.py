@@ -38,8 +38,11 @@ def filterCSV(df: pd.DataFrame) -> pd.DataFrame:
     Takes individual pandas dataframes and return only the registers of interest
     """
     df = df.copy()
+    df["Command"] = pd.to_numeric(df["Command"], errors="coerce")
     df["RegisterAddress"] = pd.to_numeric(df["RegisterAddress"], errors="coerce")
-    filtered = df[df["RegisterAddress"].isin([34, 35, 37])]
+    filtered = df[
+        (df["Command"] == 3) & df["RegisterAddress"].isin([34, 35, 37])
+    ]
     assert isinstance(filtered, pd.DataFrame), "filtered is not a dataframe"
     return filtered
 
