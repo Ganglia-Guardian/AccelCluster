@@ -48,11 +48,188 @@ end
 %% Feature grouping for EMD
 feature_groups = [1 11; 12 22; 23 28; 29 30];
 
-cluster_feature_sizes = [10, 10, 10, 10];
-
 numDatasets = numel(importedmat);
 
 results = struct;
+
+threshold = 0.8;
+%% Find Cluster Feature Sizes
+
+cluster_feature_sizes = [10, 10, 6, 2];
+% ---- DEFINE DATASET GROUPS ----
+open_idx = [2 3];     % <-- change to your actual indices
+high_idx = [1];        % <-- change to your actual indices
+
+lambda = 1.2;          % penalty weight
+
+% ---- CONFIG SEARCH FOR BEST FEATURE SIZES ----
+
+configs = {
+    % % ---- LOW RESOLUTION (coarse, more generalization) ----
+    [4 4 4 2]
+    [5 5 5 2]
+    [6 6 4 2]
+    [6 6 6 3]
+
+    % ---- BALANCED SMALL ----
+    [8 8 6 4]
+    [8 8 8 4]
+    [8 8 6 2]
+    [8 8 5 3]
+
+    % ---- MEDIUM (baseline region) ----
+    [10 10 6 2]
+    [10 10 8 4]
+    [10 10 10 5]
+    [10 8 6 2]
+    [10 12 6 2]
+
+    % ---- SLIGHTLY HIGHER DETAIL ----
+    [12 12 8 4]
+    [12 12 10 5]
+    [12 10 8 4]
+    [12 14 8 4]
+
+    % ---- HIGH RESOLUTION ----
+    [15 15 10 5]
+    [15 15 12 6]
+    [15 15 12 8]
+    [15 12 10 5]
+    [15 18 10 5]
+
+    % ---- VERY HIGH (can overfit) ----
+    [18 18 12 6]
+    [20 20 10 5]
+    [20 20 15 8]
+
+    % ---- FRONT-HEAVY (emphasize early features) ----
+    [12 12 4 2]
+    [15 15 6 2]
+    [18 18 6 3]
+    [20 20 8 4]
+
+    % ---- BACK-HEAVY (test later feature importance) ----
+    [8 8 10 6]
+    [10 10 12 6]
+    [12 12 14 8]
+
+    % ---- ASYMMETRIC (very important to test) ----
+    [12 8 6 2]
+    [8 12 6 2]
+    [15 10 8 4]
+    [10 15 8 4]
+
+    % ---- EXTREME CONTRAST ----
+    [20 20 4 2]
+    [20 20 6 2]
+    [15 15 4 2]
+
+    % ---- ULTRA COARSE LAST FEATURES ----
+    [10 10 6 1]
+    [12 12 8 1]
+    [15 15 10 1]
+
+};
+
+best_score = -inf;
+
+for c = 1:length(configs)
+
+    cluster_feature_sizes = configs{c};
+
+    % Build cluster_space_bins
+    ends = cumsum(cluster_feature_sizes);
+    starts = ends - cluster_feature_sizes + 1;
+    cluster_space_bins = [starts' ends'];
+
+    %% ---- OPEN vs OPEN (maximize) ----
+    m_open_total = 0;
+    count_open = 0;
+
+    for i = 1:length(open_idx)
+        for j = i+1:length(open_idx)
+
+            m = computeMatches( ...
+                importedmat(open_idx(i)).mat.Library, ...
+                importedmat(open_idx(j)).mat.Library, ...
+                feature_groups, cluster_feature_sizes, cluster_space_bins, threshold);
+
+            m_open_total = m_open_total + m;
+            count_open = count_open + 1;
+        end
+    end
+
+    if count_open > 0
+        m_open_avg = m_open_total / count_open;
+    else
+        m_open_avg = 0;
+    end
+
+    %% ---- HIGH vs HIGH (maximize) ----
+    m_high_total = 0;
+    count_high = 0;
+
+    for i = 1:length(high_idx)
+        for j = i+1:length(high_idx)
+
+            m = computeMatches( ...
+                importedmat(high_idx(i)).mat.Library, ...
+                importedmat(high_idx(j)).mat.Library, ...
+                feature_groups, cluster_feature_sizes, cluster_space_bins, threshold);
+
+            m_high_total = m_high_total + m;
+            count_high = count_high + 1;
+        end
+    end
+
+    if count_high > 0
+        m_high_avg = m_high_total / count_high;
+    else
+        m_high_avg = 0;
+    end
+
+    %% ---- OPEN vs HIGH (minimize) ----
+    m_cross_total = 0;
+    count_cross = 0;
+
+    for i = 1:length(open_idx)
+        for j = 1:length(high_idx)
+
+            m = computeMatches( ...
+                importedmat(open_idx(i)).mat.Library, ...
+                importedmat(high_idx(j)).mat.Library, ...
+                feature_groups, cluster_feature_sizes, cluster_space_bins, threshold);
+
+            m_cross_total = m_cross_total + m;
+            count_cross = count_cross + 1;
+        end
+    end
+
+    if count_cross > 0
+        m_cross_avg = m_cross_total / count_cross;
+    else
+        m_cross_avg = 0;
+    end
+
+    %% ---- FINAL SCORE ----
+    score = m_open_avg + m_high_avg - lambda * m_cross_avg;
+
+    fprintf(['Config %s → ', ...
+        'open-open: %.2f | high-high: %.2f | open-high: %.2f | score: %.2f\n'], ...
+        mat2str(cluster_feature_sizes), ...
+        m_open_avg, m_high_avg, m_cross_avg, score);
+
+    if score > best_score
+        best_score = score;
+        best_config = cluster_feature_sizes;
+    end
+end
+
+disp('Best config:');
+disp(best_config);
+
+cluster_feature_sizes=best_config;
+cluster_feature_sizes = [4,4,4,2];
 
 %% Helper function (defined at bottom)
 buildHistFromSamples = @(X) buildHistFromSamplesLocal(X, feature_groups, cluster_feature_sizes);
@@ -106,17 +283,28 @@ for z = 1:numDatasets
     end
 
     %% Hungarian matching
-    maxCost = prctile(D(:), .1); % adjust if needed
+    maxCost = prctile(D(:), threshold); % adjust if needed
     [assignment, cost] = matchpairs(D, maxCost);
 
     results(z).assignment = assignment;
     results(z).cost = cost;
     results(z).D = D;
 
-    %% Plot matched clusters
+    %% 
     ref_ids = assignment(:,1);
     test_ids = assignment(:,2);
+    
+    match_costs = zeros(size(ref_ids));
 
+    for k = 1:length(ref_ids)
+        match_costs(k) = D(ref_ids(k), test_ids(k));
+    end
+    %% Sort by similarity
+    [sorted_costs, sort_idx] = sort(match_costs, 'ascend');
+
+    ref_ids = ref_ids(sort_idx);
+    test_ids = test_ids(sort_idx);
+    %% Plot Matched Clusters
     figure;
     
     num_matches = size(assignment, 1);
@@ -211,4 +399,51 @@ function hist_vec = buildHistFromSamplesLocal(X, feature_groups, cluster_feature
     end
 
     hist_vec = hist_list;
+end
+
+%% Compute Matches Helper
+function num_matches = computeMatches(libA, libB, feature_groups, cluster_feature_sizes, cluster_space_bins, threshold)
+
+    num_ref = numel(libA.clusters);
+    num_test = numel(libB.clusters);
+
+    buildHist = @(X) buildHistFromSamplesLocal(X, feature_groups, cluster_feature_sizes);
+
+    ref_hists = cell(num_ref,1);
+    for i = 1:num_ref
+        ref_hists{i} = buildHist(libA.clusters{1,i});
+    end
+
+    test_hists = cell(num_test,1);
+    for j = 1:num_test
+        test_hists{j} = buildHist(libB.clusters{1,j});
+    end
+
+    D = zeros(num_ref, num_test);
+
+    for i = 1:num_ref
+        for j = 1:num_test
+            D(i,j) = emd(ref_hists{i}, test_hists{j}, cluster_space_bins);
+            
+        end
+    end
+
+    valid_D = D(~isnan(D));
+
+    if isempty(valid_D)
+        warning('Distance matrix is all NaN. Skipping...');
+        assignment = [];
+        maxCost = NaN;
+    else
+        maxCost = prctile(valid_D, threshold);  % note: 0.1 = 0.1 percentile
+
+        % fallback if still weird
+        if isnan(maxCost) || maxCost <= 0
+            maxCost = max(valid_D);  % worst-case fallback
+        end
+    
+        assignment = matchpairs(D, maxCost);
+    end
+
+    num_matches = size(assignment,1);
 end

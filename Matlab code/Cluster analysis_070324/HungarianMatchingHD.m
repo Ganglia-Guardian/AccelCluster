@@ -65,8 +65,32 @@ for z = 1:numel(importedmat)
 
     for i = 1:num_ref
         for j = 1:num_test
-            D(i,j) = emd(ref_ex(i,:), test_ex(j,:), ...
-                [1 11;12 22;23 28;29 30]);
+            % D(i,j) = emd(ref_ex(i,:), test_ex(j,:), ...
+            %     [1 11;12 22;23 28;29 30]);
+            groups = [1 11;12 22;23 28;29 30];
+
+            total_dist = 0;
+            
+            for g = 1:size(groups,1)
+                cols = groups(g,1):groups(g,2);
+            
+                h1 = ref_ex(i, cols);
+                h2 = test_ex(j, cols);
+            
+                % Build local ground distance (1D bins)
+                num_bins = length(h1);
+                bins = [(1:num_bins)' (1:num_bins)']; % or just positions
+                
+                d = emd(h1, h2, bins);
+                if isnan(d)
+                    disp(sum(h1) )
+                    disp(sum(h2) )
+                end
+            
+                total_dist = total_dist + d;
+            end
+            
+            D(i,j) = total_dist;
         end
     end
 
@@ -83,11 +107,32 @@ for z = 1:numel(importedmat)
     results(z).assignment = assignment;
     results(z).cost = cost;
     results(z).D = D;
-
+    
+    results(z).ref_name = importedmat(list).name;
+    results(z).test_name = importedmat(z).name;
+    
     %% Extract matched indices
     ref_ids = assignment(:,1);
     test_ids = assignment(:,2);
 
+    all_ref_ids = 1:num_ref;
+    all_test_ids = 1:num_test;
+    unmatched_ref = setdiff(all_ref_ids, ref_ids);
+    unmatched_test = setdiff(all_test_ids, test_ids);
+
+    results(z).unmatched.ref = unmatched_ref;
+    results(z).unmatched.test = unmatched_test;
+
+    match_costs = zeros(size(ref_ids));
+
+    for k = 1:length(ref_ids)
+        match_costs(k) = D(ref_ids(k), test_ids(k));
+    end
+    %% Sort by similarity
+    [sorted_costs, sort_idx] = sort(match_costs, 'ascend');
+
+    ref_ids = ref_ids(sort_idx);
+    test_ids = test_ids(sort_idx);
     %% Plot results
     figure;
     
@@ -97,6 +142,9 @@ for z = 1:numel(importedmat)
     num_matches = size(assignment, 1);
     sgtitle(['Matching Results | Matches: ', num2str(num_matches)]);
 
+    num_ref = size(ref_ex, 1);
+    num_test = size(test_ex, 1);
+    
     subplot(1,2,1);
     data_matrix = ref_ex(ref_ids,:);
     imagesc(data_matrix);
@@ -109,8 +157,9 @@ for z = 1:numel(importedmat)
     
     title({ ...
         'Matched Reference Clusters', ...
-        ref_name ...
-    });  % <-- adds filename under title
+        ref_name, ...
+        ['Matches: ', num2str(num_matches), ' / ', num2str(num_ref), ' total'] ...
+    });
     
     colorbar;
     
@@ -126,8 +175,9 @@ for z = 1:numel(importedmat)
     
     title({ ...
         'Matched Test Clusters', ...
-        test_name ...
-    });  % <-- adds filename
+        test_name, ...
+        ['Matches: ', num2str(num_matches), ' / ', num2str(num_test), ' total'] ...
+    });
     
     colorbar;
 
