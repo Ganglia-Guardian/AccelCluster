@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --project /home/gangliaguardian/unsupervised/AccelCluster/src --
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "pandas",
+#     "requests",
+#     "rich",
+# ]
+# ///
+
 
 from pathlib import Path
 import shlex
@@ -44,7 +53,9 @@ def cutVideo(time: int, group: Path) -> list:
             duration = proc.stdout.decode()
             duration = int(re.findall(r'\d+', duration)[0])
 
-            with open(imu_data_path, "r") as in_file, open(folder / "harp_data_cut.csv", "w", newline="") as out_file:
+            (folder / 'partitions').mkdir(exist_ok=True)
+
+            with open(imu_data_path, "r") as in_file, open(folder / "partitions" / "harp_data_cut.csv", "w", newline="") as out_file:
                 file_reader = csv.reader(in_file)
                 file_writer = csv.writer(out_file)
 
@@ -84,7 +95,7 @@ def cutVideo(time: int, group: Path) -> list:
                         time_left -= time_read
 
             # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
-            test_outpath = folder / "gh.avi" # temporary name -- change later
+            test_outpath = folder / "partitions" / "gh.avi" # temporary name -- change later
             ffmpeg_cmd = [
                 "ffmpeg",
                 "-v", "error",
@@ -95,7 +106,7 @@ def cutVideo(time: int, group: Path) -> list:
             ]
             subprocess.run(ffmpeg_cmd)
 
-            tc_test_outpath = folder / "gh_trackcrop.avi" # temporary name -- change later
+            tc_test_outpath = folder / "partitions" / "gh_trackcrop.avi" # temporary name -- change later
             ffmpeg_cmd = [
                 "ffmpeg",
                 "-v", "error",
@@ -112,7 +123,7 @@ def cutVideo(time: int, group: Path) -> list:
             frame_count = proc.stdout.decode()
             frame_count = int(re.findall(r'\d+', frame_count)[0])
 
-            with open(ts_data_path, "r") as in_file, open(folder / "gh_timestamps_cut.csv", "w", newline="") as out_file:
+            with open(ts_data_path, "r") as in_file, open(folder / "partitions" / "gh_timestamps_cut.csv", "w", newline="") as out_file:
                 file_reader = csv.reader(in_file)
                 file_writer = csv.writer(out_file)
 
@@ -155,9 +166,11 @@ def cutVideo(time: int, group: Path) -> list:
         proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
         duration = proc.stdout.decode()
         duration = int(re.findall(r'\d+', duration)[0])
+
+        (folder / 'partitions').mkdir(exist_ok=True)
         
         # Finding the starting timestamp to calculate where the last timestamp should be in the data
-        with open(imu_data_path, "r") as in_file, open(subgroups[0] / "harp_data_cut.csv", "w", newline="") as out_file:
+        with open(imu_data_path, "r") as in_file, open(subgroups[0] / "partitions" / "harp_data_cut.csv", "w", newline="") as out_file:
             file_reader = csv.reader(in_file)
             file_writer = csv.writer(out_file)
 
@@ -197,7 +210,7 @@ def cutVideo(time: int, group: Path) -> list:
                            "If this number is large, check the total length of the data provided against the 'hours' argument for partitioning.\n")
         
         # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
-        test_outpath = folder / "gh.avi" # temporary name -- change later
+        test_outpath = folder / "partitions" / "gh.avi" # temporary name -- change later
         ffmpeg_cmd = [
             "ffmpeg",
             "-v", "error",
@@ -208,7 +221,7 @@ def cutVideo(time: int, group: Path) -> list:
         ]
         subprocess.run(ffmpeg_cmd)
 
-        tc_test_outpath = folder / "gh_trackcrop.avi" # temporary name -- change later
+        tc_test_outpath = folder / "partitions" / "gh_trackcrop.avi" # temporary name -- change later
         ffmpeg_cmd = [
             "ffmpeg",
             "-v", "error",
@@ -226,7 +239,7 @@ def cutVideo(time: int, group: Path) -> list:
         frame_count = proc.stdout.decode()
         frame_count = int(re.findall(r'\d+', frame_count)[0])
 
-        with open(ts_data_path, "r") as in_file, open(folder / "gh_timestamps_cut.csv", "w", newline="") as out_file:
+        with open(ts_data_path, "r") as in_file, open(folder / "partitions" / "gh_timestamps_cut.csv", "w", newline="") as out_file:
             file_reader = csv.reader(in_file)
             file_writer = csv.writer(out_file)
 
@@ -266,10 +279,16 @@ def main() -> None:
         required=True,
         help="How much data to process (in hours)"
     )
+    parser.add_argument(
+        "--path",
+        default=Path.cwd(),
+        help="Path to the data folder (defaults to current working directory)"
+    )
     args = parser.parse_args()
 
     # separates the data into the respective weeks/arenas (depends on if testing wildtype or mitopark)
-    data_path = Path(r"C:\Users\gangliaguardian\Desktop\Unsupervised Learning\python-pipeline\partition_test_data")
+    data_path = Path(args.path)
+    data_path = data_path.resolve()
     data_groups = list(data_path.iterdir())
     data_groups = [group for group in data_groups if group.is_dir()]
 
