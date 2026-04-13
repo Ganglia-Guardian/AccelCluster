@@ -1,5 +1,15 @@
+#!/usr/bin/env -S uv run --project /home/gangliaguardian/unsupervised/AccelCluster/src --
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#     "pandas",
+#     "requests",
+#     "rich",
+# ]
+# ///
+
+
 from pathlib import Path
-from tqdm import tqdm
 import shlex
 import argparse
 import subprocess
@@ -29,15 +39,23 @@ def cutVideo(time: int, group: Path) -> list:
     if len(subgroups) > 1:
         time_left = time # Will track how much time is left to read
         for folder in subgroups:
-            video_path = next(folder.glob("*.avi"))
-            data_path = next(folder.glob("*.csv"))
+            video_path = list(folder.glob("*.avi"))
+            data_path = list(folder.glob("*.csv"))
+
+            tc_video_path = [path for path in video_path if "trackcrop" in path.stem][0]
+            video_path = [path for path in video_path if path != tc_video_path][0]
+
+            ts_data_path = [path for path in data_path if "timestamps" in path.stem][0]
+            imu_data_path = [path for path in data_path if path != ts_data_path][0]
             
-            ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 {str(video_path.resolve())}'
+            ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 "{str(video_path.resolve())}"'
             proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
             duration = proc.stdout.decode()
-            duration = int(re.findall('\d+', duration)[0])
+            duration = int(re.findall(r'\d+', duration)[0])
 
-            with open(data_path, "r") as in_file, open(folder / "output.csv", "w", newline="") as out_file:
+            (folder / 'partitions').mkdir(exist_ok=True)
+
+            with open(imu_data_path, "r") as in_file, open(folder / "partitions" / "harp_data_cut.csv", "w", newline="") as out_file:
                 file_reader = csv.reader(in_file)
                 file_writer = csv.writer(out_file)
 
@@ -77,32 +95,88 @@ def cutVideo(time: int, group: Path) -> list:
                         time_left -= time_read
 
             # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
-            test_outpath = folder / "output.avi" # temporary name -- change later
-            ffmpeg_cmd = f'ffmpeg -v error -t {min(duration, curr_ts - start_ts)} -i {str(video_path.resolve())} -c copy {test_outpath}'
-            subprocess.run(shlex.split(ffmpeg_cmd))
+            test_outpath = folder / "partitions" / "gh.avi" # temporary name -- change later
+            ffmpeg_cmd = [
+                "ffmpeg",
+                "-v", "error",
+                "-t", str(time),
+                "-i", str(video_path.resolve()),
+                "-c", "copy",
+                str(test_outpath.resolve())
+            ]
+            subprocess.run(ffmpeg_cmd)
+
+            tc_test_outpath = folder / "partitions" / "gh_trackcrop.avi" # temporary name -- change later
+            ffmpeg_cmd = [
+                "ffmpeg",
+                "-v", "error",
+                "-t", str(time),
+                "-i", str(tc_video_path.resolve()),
+                "-c", "copy",
+                str(tc_test_outpath.resolve())
+            ]
+            subprocess.run(ffmpeg_cmd)
+
+            # Gets the frame count of the cut video to be able to cut the trackcrop video to the same length (gh.avi and gh_trackcrop.avi should be the same length)
+            ffprobe_cmd = f'ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "{tc_test_outpath}"'
+            proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
+            frame_count = proc.stdout.decode()
+            frame_count = int(re.findall(r'\d+', frame_count)[0])
+
+            with open(ts_data_path, "r") as in_file, open(folder / "partitions" / "gh_timestamps_cut.csv", "w", newline="") as out_file:
+                file_reader = csv.reader(in_file)
+                file_writer = csv.writer(out_file)
+
+                frame_no = 0
+                curr_row = next(file_reader)
+                end_file = False
+
+                while frame_no < frame_count and end_file == False:
+                    file_writer.writerow(curr_row)
+
+                    # In principle should never fail becuase the number of frames in the cut video should always be less than or equal to 
+                    # the number of rows in the timestamp csv, but just in case:
+                    try:
+                        curr_row = next(file_reader)
+                        frame_no += 1
+
+                    except StopIteration:
+                        # Until we reach the end of the file
+                        end_file = True
+                        print(f"Warning: end of timestamp CSV file reached. {frame_count - frame_no} frames left to read.\n")
 
             if time_left <= 0:
                 break
 
     # If there is only one recording for that week/arena:
     elif len(subgroups) == 1:
+        folder = subgroups[0]
         # Gets the video and data paths for use later
-        video_path = next(subgroups[0].glob("*.avi"))
-        data_path = next(subgroups[0].glob("*.csv"))
+        video_path = list(folder.glob("*.avi"))
+        data_path = list(folder.glob("*.csv"))
+
+        tc_video_path = [path for path in video_path if "trackcrop" in path.stem][0]
+        video_path = [path for path in video_path if path != tc_video_path][0]
+
+        ts_data_path = [path for path in data_path if "timestamps" in path.stem][0]
+        imu_data_path = [path for path in data_path if path != ts_data_path][0]
 
         # Gets the video duration and converts it to an int
-        ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 {str(video_path.resolve())}'
+        ffprobe_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 "{str(video_path.resolve())}"'
         proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
         duration = proc.stdout.decode()
-        duration = int(re.findall('\d+', duration)[0])
+        duration = int(re.findall(r'\d+', duration)[0])
+
+        (folder / 'partitions').mkdir(exist_ok=True)
         
         # Finding the starting timestamp to calculate where the last timestamp should be in the data
-        with open(data_path, "r") as in_file, open(subgroups[0] / "output.csv", "w", newline="") as out_file:
+        with open(imu_data_path, "r") as in_file, open(subgroups[0] / "partitions" / "harp_data_cut.csv", "w", newline="") as out_file:
             file_reader = csv.reader(in_file)
             file_writer = csv.writer(out_file)
 
             # Gets the header and finds which column has the timestamps
             header = next(file_reader)
+
             ts_loc = header.index("Timestamp")
             file_writer.writerow(header)
 
@@ -136,16 +210,64 @@ def cutVideo(time: int, group: Path) -> list:
                            "If this number is large, check the total length of the data provided against the 'hours' argument for partitioning.\n")
         
         # Cuts the video to the specified number of seconds minus the amount of time left (if any) there was to read after the csv
-        test_outpath = subgroups[0] / "output.avi" # temporary name -- change later
-        ffmpeg_cmd = f'ffmpeg -v error -t {time} -i {str(video_path.resolve())} -c copy {test_outpath}'
-        subprocess.run(shlex.split(ffmpeg_cmd))
-    
+        test_outpath = folder / "partitions" / "gh.avi" # temporary name -- change later
+        ffmpeg_cmd = [
+            "ffmpeg",
+            "-v", "error",
+            "-t", str(time),
+            "-i", str(video_path.resolve()),
+            "-c", "copy",
+            str(test_outpath.resolve())
+        ]
+        subprocess.run(ffmpeg_cmd)
+
+        tc_test_outpath = folder / "partitions" / "gh_trackcrop.avi" # temporary name -- change later
+        ffmpeg_cmd = [
+            "ffmpeg",
+            "-v", "error",
+            "-t", str(time),
+            "-i", str(tc_video_path.resolve()),
+            "-c", "copy",
+            str(tc_test_outpath.resolve())
+        ]
+        subprocess.run(ffmpeg_cmd)
+        
+
+        # Gets the frame count of the cut video to be able to cut the trackcrop video to the same length (gh.avi and gh_trackcrop.avi should be the same length)
+        ffprobe_cmd = f'ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "{tc_test_outpath}"'
+        proc = subprocess.run(shlex.split(ffprobe_cmd), stdout=subprocess.PIPE)
+        frame_count = proc.stdout.decode()
+        frame_count = int(re.findall(r'\d+', frame_count)[0])
+
+        with open(ts_data_path, "r") as in_file, open(folder / "partitions" / "gh_timestamps_cut.csv", "w", newline="") as out_file:
+            file_reader = csv.reader(in_file)
+            file_writer = csv.writer(out_file)
+
+            frame_no = 0
+            curr_row = next(file_reader)
+            end_file = False
+
+            while frame_no < frame_count and end_file == False:
+                file_writer.writerow(curr_row)
+
+                # In principle should never fail becuase the number of frames in the cut video should always be less than or equal to 
+                # the number of rows in the timestamp csv, but just in case:
+                try:
+                    curr_row = next(file_reader)
+                    frame_no += 1
+
+                except StopIteration:
+                    # Until we reach the end of the file
+                    time_diff = end_ts - curr_ts
+                    time -= time_diff
+                    print(f"Warning: end of timestamp file reached. {int(time_diff)} seconds left to read.\n" +
+                           "If this number is large, check the total length of the data provided against the 'hours' argument for partitioning.\n")
+
     else:
         print(f"Empty group: {group}\n")
 
 def _hoursToSeconds(time: int) -> int:
     return time * 60 * 60
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -157,10 +279,16 @@ def main() -> None:
         required=True,
         help="How much data to process (in hours)"
     )
+    parser.add_argument(
+        "--path",
+        default=Path.cwd(),
+        help="Path to the data folder (defaults to current working directory)"
+    )
     args = parser.parse_args()
 
     # separates the data into the respective weeks/arenas (depends on if testing wildtype or mitopark)
-    data_path = Path("./Data")
+    data_path = Path(args.path)
+    data_path = data_path.resolve()
     data_groups = list(data_path.iterdir())
     data_groups = [group for group in data_groups if group.is_dir()]
 
@@ -170,8 +298,6 @@ def main() -> None:
     # cuts the video in each group
     for group in data_groups:
         cutVideo(seconds_per_group, group)
-
-
 
 if __name__ == "__main__":
     main()
