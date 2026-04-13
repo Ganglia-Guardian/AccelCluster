@@ -28,13 +28,34 @@ from clusterToVideo import (  # noqa: E402
 )
 
 
+def _create_experiment_dir(base: Path) -> Path:
+    base.mkdir(parents=True, exist_ok=True)
+
+    existing_numbers: list[int] = []
+    for child in base.iterdir():
+        if not child.is_dir():
+            continue
+        name = child.name
+        if not name.startswith("experiment_"):
+            continue
+        suffix = name.removeprefix("experiment_")
+        if suffix.isdigit():
+            existing_numbers.append(int(suffix))
+
+    next_number = max(existing_numbers, default=0) + 1
+    experiment_dir = base / f"experiment_{next_number:03d}"
+    experiment_dir.mkdir(parents=True, exist_ok=False)
+    return experiment_dir
+
+
 def _ensure_output_dirs(base: Path) -> dict[str, Path]:
+    experiment_dir = _create_experiment_dir(base)
     outputs = {
-        "base": base,
-        "models": base / "models",
-        "similarities": base / "similarities",
-        "labels": base / "labels",
-        "videos": base / "videos",
+        "base": experiment_dir,
+        "models": experiment_dir / "models",
+        "similarities": experiment_dir / "similarities",
+        "labels": experiment_dir / "labels",
+        "videos": experiment_dir / "videos",
     }
     for path in outputs.values():
         path.mkdir(parents=True, exist_ok=True)
@@ -70,6 +91,7 @@ def main() -> None:
     args = parser.parse_args()
 
     outputs = _ensure_output_dirs(args.out_dir.resolve())
+    print(f"Writing outputs to {outputs['base']}")
 
     imu_iter = importCSVsWithPaths(args.imu_dir)
     try:
