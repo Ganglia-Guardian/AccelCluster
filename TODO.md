@@ -8,6 +8,7 @@
 ## Improvements
 - [ ] Move to high performance columnar data file format (arrow + parquet)
 - [x] Add parallelization to the S matrix computation
+    - [ ] Sinkhorn approximation of the S Matrix
 ## New Stuff
 - [ ] xgdboost tree using the the disease progression as label to classify macro time series
 - [ ] Using Hidden Markov Model to detect deviation from normal dynamics
