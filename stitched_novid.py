@@ -87,7 +87,10 @@ def find_harp_motion_files(root_dir, subdir_order):
             # motion in name & is csv file & metadata is not in the name
             if (
                 file.is_file() 
-                and 'motion' in file.name.lower() 
+                and (
+                    'harp' in file.name.lower() 
+                    or 'motion' in file.name.lower()
+                ) 
                 and file.suffix.lower() == ".csv" 
                 and "metadata" not in file.name.lower()
             ):
