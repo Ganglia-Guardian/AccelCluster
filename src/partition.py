@@ -170,7 +170,7 @@ def cutVideo(time: int, group: Path) -> list:
         (folder / 'partitions').mkdir(exist_ok=True)
         
         # Finding the starting timestamp to calculate where the last timestamp should be in the data
-        with open(imu_data_path, "r") as in_file, open(subgroups[0] / "partitions" / "harp_data_cut.csv", "w", newline="") as out_file:
+        with open(imu_data_path, "r") as in_file, open(subgroups[0] / "partitions" / "harp_motion_data_cut.csv", "w", newline="") as out_file:
             file_reader = csv.reader(in_file)
             file_writer = csv.writer(out_file)
 
