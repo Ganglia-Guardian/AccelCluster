@@ -153,11 +153,13 @@ def createThresholds(df: pd.DataFrame) -> Dict[str, np.ndarray]:
     ACCdvThresholds = np.linspace(ACCdvMin, ACCdvMax, num=11)
     GYRdvThresholds = np.array([-100, -50, 0, 50, 100])
 
+    eps = 1e-12
     kmeans = KMeans(n_clusters=2, random_state=0, n_init="auto").fit(
-        pd.DataFrame(np.log(df["TotBA"]))
+        pd.DataFrame(np.log(np.clip(df["TotBA"].to_numpy(dtype=float), eps, None)))
     )
     a, b = kmeans.cluster_centers_
-    TotBAThreshold = np.array([(a + b) / 2])
+    threshold_log = float((a + b) / 2)
+    TotBAThreshold = np.array([np.exp(threshold_log)])
 
     return {
         "GAap": GAapThresholds,
