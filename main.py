@@ -71,6 +71,12 @@ def main() -> None:
         help="Directory containing IMU CSVs used for clustering.",
     )
     parser.add_argument(
+        "--imu-file",
+        type=Path,
+        default=None,
+        help="Optional path to a single IMU CSV to process (overrides --imu-dir).",
+    )
+    parser.add_argument(
         "--video",
         type=Path,
         default=None,
@@ -93,11 +99,24 @@ def main() -> None:
     outputs = _ensure_output_dirs(args.out_dir.resolve())
     print(f"Writing outputs to {outputs['base']}")
 
-    imu_iter = importCSVsWithPaths(args.imu_dir)
-    try:
-        csv_path, raw_df = next(imu_iter)
-    except StopIteration as exc:
-        raise FileNotFoundError(f"No CSV files found in {args.imu_dir}") from exc
+    if args.imu_file is not None:
+        csv_path = args.imu_file.resolve()
+        if not csv_path.exists():
+            raise FileNotFoundError(f"IMU file not found: {csv_path}")
+        if csv_path.name.endswith(".metadata.csv"):
+            raise ValueError(f"Refusing metadata CSV: {csv_path}")
+        imu_dir = csv_path.parent
+        imu_iter = importCSVsWithPaths(imu_dir)
+        try:
+            raw_df = next(df for path, df in imu_iter if path.resolve() == csv_path)
+        except StopIteration as exc:
+            raise FileNotFoundError(f"IMU file did not parse as a valid dataset: {csv_path}") from exc
+    else:
+        imu_iter = importCSVsWithPaths(args.imu_dir)
+        try:
+            csv_path, raw_df = next(imu_iter)
+        except StopIteration as exc:
+            raise FileNotFoundError(f"No CSV files found in {args.imu_dir}") from exc
 
     dataset_id = csv_path.stem
 
