@@ -223,3 +223,6 @@ s.csv
 *.pkl
 segments/
 video_output/
+
+# Pipeline artifacts
+outputs*/
