@@ -130,6 +130,30 @@ savefig('Figure 2_clusters.fig');
 
 save('Library',"Library")
 
+%%%%
+% ---- EXPORT what goes into Figure 2 to Excel ----
+X = Library.exemplars;
+
+% Create readable row/column labels (optional but nice)
+rowNames = strcat("Row_", string(1:size(X,1)))';
+colNames = strcat("Col_", string(1:size(X,2)));
+
+% Convert to table so Excel has headers
+T = array2table(X, "VariableNames", colNames);
+T = addvars(T, rowNames, "Before", 1, "NewVariableNames", "RowID");
+
+% Write to Excel
+excelFile = fullfile(pwd, "Figure2_exemplars.xlsx");
+writetable(T, excelFile, "Sheet", "Figure2_Data");
+
+fprintf("Exported Figure 2 data to: %s\n", excelFile);
+
+% (Optional) also export raw matrix without headers to a second sheet
+writematrix(X, excelFile, "Sheet", "RawMatrix");
+
+disp(fieldnames(Library))
+%%%%
+
 %% USE BELOW WHEN YOU HAVE REGISTER 35 IN YOU MOTION DATA FILE (CAM INPUT DI1)
 
 %% Account for Cam frame loss in pulsetime before pairing cluster label with motion data
