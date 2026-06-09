@@ -307,6 +307,8 @@ def collect(
     week_max: int,
     dry_run: bool,
     overwrite: bool,
+    convert_harp: bool = False,
+    keep_bin: bool = False,
 ) -> list[dict[str, str]]:
     manifest: list[dict[str, str]] = []
     sets = discover_sets(mouse_dir, week_min, week_max)
@@ -314,7 +316,16 @@ def collect(
         print("No week or L-DOPA folders matched.", file=sys.stderr)
         return manifest
 
+    convert_bin_to_csv = None
+    if convert_harp:
+        # Lazy import so plain collection works without harp-python installed.
+        _src = Path(__file__).resolve().parent / "src"
+        if str(_src) not in sys.path:
+            sys.path.insert(0, str(_src))
+        from harpConvert import convert_bin_to_csv  # noqa: E402
+
     total_files = 0
+    total_converted = 0
     for set_name, search_root in sets:
         recordings = find_recordings(search_root)
         print(f"[{set_name}] {len(recordings)} recording(s) in {search_root.name}")
@@ -342,6 +353,21 @@ def collect(
                     shutil.copy2(src, dest)
                 total_files += 1
 
+            # Step 2: convert the copied Harp .bin to CSV, then drop the .bin so
+            # only the data CSV remains. The .csv fallback case has nothing to do.
+            if convert_harp and not dry_run and "harp_motion" in rec.present:
+                harp_dest = dest_dir / rec.present["harp_motion"].name
+                if harp_dest.suffix.lower() == ".bin" and harp_dest.exists():
+                    csv_out = harp_dest.with_suffix(".csv")
+                    if csv_out.exists() and not overwrite and not harp_dest.exists():
+                        pass
+                    else:
+                        convert_bin_to_csv(harp_dest, csv_out, delete_bin=not keep_bin)
+                        total_converted += 1
+                        note_parts.append("harp->csv" + ("" if keep_bin else " (bin removed)"))
+                        note = "; ".join(note_parts)
+                        print(f"    converted {harp_dest.name} -> {csv_out.name}")
+
             manifest.append(
                 {
                     "set": set_name,
@@ -355,6 +381,8 @@ def collect(
 
     verb = "Would copy" if dry_run else "Copied"
     print(f"\n{verb} {total_files} file(s) across {len(manifest)} recording(s).")
+    if convert_harp and not dry_run:
+        print(f"Converted {total_converted} Harp .bin -> .csv.")
     return manifest
 
 
@@ -391,6 +419,17 @@ def main() -> None:
         action="store_true",
         help="Re-copy files that already exist in the output.",
     )
+    parser.add_argument(
+        "--convert-harp",
+        action="store_true",
+        help="After copying, convert each Harp-Motion*.bin to CSV (harp-python) "
+        "and delete the .bin so only the data CSV remains.",
+    )
+    parser.add_argument(
+        "--keep-bin",
+        action="store_true",
+        help="With --convert-harp, keep the source .bin alongside the converted CSV.",
+    )
     args = parser.parse_args()
 
     mouse_dir = (args.cohort_root / args.mouse).resolve()
@@ -408,6 +447,8 @@ def main() -> None:
         week_max=args.week_max,
         dry_run=args.dry_run,
         overwrite=args.overwrite,
+        convert_harp=args.convert_harp,
+        keep_bin=args.keep_bin,
     )
 
     if manifest and not args.dry_run:
