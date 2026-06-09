@@ -1,0 +1,427 @@
+"""Collect the per-recording behavior/IMU files for a single MitoPark mouse.
+
+For one mouse in the ``mitopark_042025`` cohort this walks weeks 8-24 plus the
+two week-24 high-tier L-DOPA challenge folders, finds every real recording, and
+copies four files out of each into a clean, flat, per-recording layout:
+
+    Harp-Motion{datetime}.bin
+    gh_trackcrop_{datetime}.avi
+    gh_timestamps_{datetime}.csv
+    gh_{datetime}.avi
+
+Source layout (per mouse, e.g. ``Y:\\mitopark_042025\\042025_1mp``)::
+
+    week8_062625/
+        042025_1mp_3d_arenah_062725w8/          <- high-tier arena recording(s)
+            <four files>                          (single recording: files direct)
+            clutering output/                     (IGNORED)
+        042025_1mp_open_arena_062625w8/          <- open field (IGNORED)
+    ...
+    L_DOPA_for_week24_101625_hightier_saline/
+        ..._post_saline/  <four files>            (we take the POST subfolder)
+        ..._pre_saline/                           (IGNORED)
+
+Weeks occasionally hold several recordings, each in its own sub-folder
+(``1 hr_1``, ``45min_2``, ...); every one is collected. Anything under a
+``Combined_Results`` tree, a clustering-output folder, or a "- Copy"/multi-week
+comparison folder is deliberately skipped.
+
+Output layout::
+
+    <out>/<mouse>/
+        week8/<datetime>/<four files>
+        ...
+        week24/<datetime>/<four files>
+        LDOPA_week24_hightier_saline/<datetime>/<four files>
+        LDOPA_week24_hightier_ldopa/<datetime>/<four files>
+        manifest.csv
+
+This is step 1 of a 3-step analysis; the manifest keys every recording by its
+embedded ``datetime`` so later steps can join back to provenance.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import shutil
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+# Timestamp embedded in every recording filename, e.g. 2025-07-07T10_15_49.
+_DT = r"(\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2})"
+_DT_FMT = "%Y-%m-%dT%H_%M_%S"
+
+# The Harp logger and the camera system stamp filenames with their own clocks,
+# which can differ by a second or two for the *same* recording (and even the
+# gh_* files within one recording are sometimes split across two seconds). Files
+# whose timestamps fall within this window are treated as one recording.
+_GROUP_TOLERANCE_S = 5.0
+
+# Exact filename matchers for the four files we export, keyed by output label.
+# Harp-Motion is preferred as .bin but occasionally only exists as .csv.
+# The .csv matcher intentionally rejects the "...metadata.csv" sidecar.
+_WANTED = {
+    "harp_motion_bin": re.compile(rf"^Harp-Motion{_DT}\.bin$"),
+    "harp_motion_csv": re.compile(rf"^Harp-Motion{_DT}\.csv$"),
+    "gh_trackcrop": re.compile(rf"^gh_trackcrop_{_DT}\.avi$"),
+    "gh_timestamps": re.compile(rf"^gh_timestamps_{_DT}\.csv$"),
+    "gh": re.compile(rf"^gh_{_DT}\.avi$"),
+}
+
+# A valid week folder is exactly "week<N>_<date>" (e.g. week8_062625). This
+# excludes "week11_071425 - Copy", "week8-10-12-14-18Comp_video",
+# "weeks8_10_12_14_24_clustering10hr", etc.
+_WEEK_DIR = re.compile(r"^week(\d+)_\d+$")
+
+# High-tier arena recording folder: "...arenah..." or "...arena_h...".
+# Never matches "open_arena" (no 'h' follows "arena").
+_ARENA_HIGH = re.compile(r"arena_?h", re.IGNORECASE)
+
+# Any path component containing one of these markers is not a real recording
+# directory (clustering artefacts, dupes, multi-week comparison bundles).
+_EXCLUDE_MARKERS = (
+    "combined_results",
+    "clustering",
+    "clutering",  # common misspelling seen in the data
+    "cluster_output",
+    "accprocesseddata",
+    "videoanalysis",
+    "results",
+    "comp",
+    " - copy",
+)
+
+# Output labels and the wanted-key(s) that satisfy each, in preference order.
+_OUTPUT_FILES = {
+    "harp_motion": ("harp_motion_bin", "harp_motion_csv"),
+    "gh_trackcrop": ("gh_trackcrop",),
+    "gh_timestamps": ("gh_timestamps",),
+    "gh": ("gh",),
+}
+
+
+@dataclass
+class _FileHit:
+    key: str  # one of _WANTED
+    dt: str
+    seconds: float
+    path: Path
+
+
+@dataclass
+class Recording:
+    datetime: str  # representative (camera) timestamp, used as the output id
+    source_dir: Path
+    present: dict[str, Path] = field(default_factory=dict)
+    missing: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def _is_excluded(rel: Path) -> bool:
+    """True if any directory component of *rel* is a non-recording marker."""
+    for part in rel.parts:
+        low = part.lower()
+        if any(marker in low for marker in _EXCLUDE_MARKERS):
+            return True
+    return False
+
+
+def _scan_dir(rec_dir: Path) -> list[_FileHit]:
+    """Return wanted-file hits directly inside *rec_dir*."""
+    hits: list[_FileHit] = []
+    for child in rec_dir.iterdir():
+        if not child.is_file():
+            continue
+        for key, pattern in _WANTED.items():
+            m = pattern.match(child.name)
+            if m:
+                dt = m.group(1)
+                seconds = datetime.strptime(dt, _DT_FMT).timestamp()
+                hits.append(_FileHit(key=key, dt=dt, seconds=seconds, path=child))
+                break
+    return hits
+
+
+def _group_hits(hits: list[_FileHit]) -> list[list[_FileHit]]:
+    """Single-linkage grouping along time: consecutive hits within tolerance
+    form one recording. Distinct recordings in the same folder (minutes apart)
+    stay separate; Harp/camera clock skew (a second or two) is absorbed."""
+    groups: list[list[_FileHit]] = []
+    last_sec: float | None = None
+    for hit in sorted(hits, key=lambda h: h.seconds):
+        if last_sec is not None and hit.seconds - last_sec <= _GROUP_TOLERANCE_S:
+            groups[-1].append(hit)
+        else:
+            groups.append([hit])
+        last_sec = hit.seconds
+    return groups
+
+
+def _build_recording(group: list[_FileHit], rec_dir: Path) -> Recording:
+    by_key: dict[str, list[_FileHit]] = {}
+    for hit in group:
+        by_key.setdefault(hit.key, []).append(hit)
+
+    # Representative timestamp = the camera (trackcrop > gh > timestamps) clock,
+    # which is what downstream video/behavior steps key on.
+    for cam_key in ("gh_trackcrop", "gh", "gh_timestamps"):
+        if cam_key in by_key:
+            rep_dt = by_key[cam_key][0].dt
+            break
+    else:
+        rep_dt = min(group, key=lambda h: h.seconds).dt
+    rep_sec = datetime.strptime(rep_dt, _DT_FMT).timestamp()
+
+    def pick(key: str) -> Path | None:
+        cands = by_key.get(key)
+        if not cands:
+            return None
+        return min(cands, key=lambda h: abs(h.seconds - rep_sec)).path
+
+    rec = Recording(datetime=rep_dt, source_dir=rec_dir)
+    for label, keys in _OUTPUT_FILES.items():
+        chosen: Path | None = None
+        for k in keys:
+            chosen = pick(k)
+            if chosen is not None:
+                if label == "harp_motion" and k == "harp_motion_csv":
+                    rec.notes.append("harp_motion is .csv (no .bin present)")
+                break
+        if chosen is not None:
+            rec.present[label] = chosen
+        else:
+            rec.missing.append(label)
+
+    for key, cands in by_key.items():
+        if len(cands) > 1:
+            rec.notes.append(f"{len(cands)}x {key} in folder; took nearest to {rep_dt}")
+    return rec
+
+
+def find_recordings(search_root: Path) -> list[Recording]:
+    """Find every real recording under *search_root*.
+
+    A recording directory is one that directly holds one of the wanted files
+    and is not inside a clustering/comparison folder. Within a directory, files
+    are grouped by timestamp proximity so a single recording stays whole even
+    when the Harp logger and camera disagree by a second or two.
+    """
+    candidate_dirs: set[Path] = set()
+    for pattern in ("Harp-Motion*.bin", "Harp-Motion*.csv", "gh_trackcrop_*.avi", "gh_*.avi"):
+        for f in search_root.rglob(pattern):
+            rec_dir = f.parent
+            try:
+                rel = rec_dir.relative_to(search_root)
+            except ValueError:
+                continue
+            if _is_excluded(rel):
+                continue
+            candidate_dirs.add(rec_dir)
+
+    recordings: list[Recording] = []
+    for rec_dir in sorted(candidate_dirs):
+        hits = _scan_dir(rec_dir)
+        for group in _group_hits(hits):
+            rec = _build_recording(group, rec_dir)
+            # Keep only groups that carry a real recording signal.
+            if "harp_motion" in rec.present or "gh_trackcrop" in rec.present:
+                recordings.append(rec)
+    return recordings
+
+
+def _week_search_roots(week_dir: Path) -> list[Path]:
+    """The high-tier arena recording folder(s) inside a week directory."""
+    return sorted(
+        child
+        for child in week_dir.iterdir()
+        if child.is_dir() and _ARENA_HIGH.search(child.name)
+    )
+
+
+def _ldopa_post_roots(ldopa_dir: Path) -> list[Path]:
+    """The 'post' subfolder(s) inside an L-DOPA challenge directory."""
+    return sorted(
+        child
+        for child in ldopa_dir.iterdir()
+        if child.is_dir() and "post" in child.name.lower()
+    )
+
+
+def discover_sets(mouse_dir: Path, week_min: int, week_max: int) -> list[tuple[str, Path]]:
+    """Return (output_set_name, search_root) pairs to collect from."""
+    sets: list[tuple[str, Path]] = []
+
+    # Weeks 8-24: the high-tier arena recording folder.
+    week_children = []
+    for child in mouse_dir.iterdir():
+        if not child.is_dir():
+            continue
+        m = _WEEK_DIR.match(child.name)
+        if not m:
+            continue
+        n = int(m.group(1))
+        if week_min <= n <= week_max:
+            week_children.append((n, child))
+
+    for n, week_dir in sorted(week_children):
+        roots = _week_search_roots(week_dir)
+        if not roots:
+            print(f"  ! week{n}: no arena-high folder under {week_dir.name}", file=sys.stderr)
+            continue
+        if len(roots) == 1:
+            sets.append((f"week{n}", roots[0]))
+        else:
+            # Unusual, but keep them distinct rather than silently dropping.
+            for root in roots:
+                sets.append((f"week{n}__{root.name}", root))
+
+    # Week-24 high-tier L-DOPA challenges (saline + ldopa), 'post' only.
+    for condition in ("saline", "ldopa"):
+        matches = sorted(mouse_dir.glob(f"L_DOPA_for_week24_*_hightier_{condition}"))
+        for ldopa_dir in matches:
+            post_roots = _ldopa_post_roots(ldopa_dir)
+            if not post_roots:
+                print(
+                    f"  ! L-DOPA {condition}: no 'post' folder under {ldopa_dir.name}",
+                    file=sys.stderr,
+                )
+                continue
+            label = f"LDOPA_week24_hightier_{condition}"
+            if len(post_roots) == 1:
+                sets.append((label, post_roots[0]))
+            else:
+                for root in post_roots:
+                    sets.append((f"{label}__{root.name}", root))
+
+    return sets
+
+
+def collect(
+    mouse_dir: Path,
+    out_root: Path,
+    week_min: int,
+    week_max: int,
+    dry_run: bool,
+    overwrite: bool,
+) -> list[dict[str, str]]:
+    manifest: list[dict[str, str]] = []
+    sets = discover_sets(mouse_dir, week_min, week_max)
+    if not sets:
+        print("No week or L-DOPA folders matched.", file=sys.stderr)
+        return manifest
+
+    total_files = 0
+    for set_name, search_root in sets:
+        recordings = find_recordings(search_root)
+        print(f"[{set_name}] {len(recordings)} recording(s) in {search_root.name}")
+        if not recordings:
+            print(f"  ! no recordings found under {search_root}", file=sys.stderr)
+
+        for rec in recordings:
+            dest_dir = out_root / set_name / rec.datetime
+            note_parts: list[str] = []
+            if rec.missing:
+                note_parts.append("missing=" + "|".join(rec.missing))
+            note_parts.extend(rec.notes)
+            note = "; ".join(note_parts)
+            if note:
+                print(f"  ! {rec.datetime}: {note} (in {rec.source_dir})", file=sys.stderr)
+
+            print(f"  - {rec.datetime}: {len(rec.present)}/4 files -> {dest_dir}")
+            if not dry_run:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+            for label, src in rec.present.items():
+                dest = dest_dir / src.name
+                if dest.exists() and not overwrite:
+                    pass
+                elif not dry_run:
+                    shutil.copy2(src, dest)
+                total_files += 1
+
+            manifest.append(
+                {
+                    "set": set_name,
+                    "datetime": rec.datetime,
+                    "source_dir": str(rec.source_dir),
+                    "dest_dir": str(dest_dir),
+                    "files_present": str(len(rec.present)),
+                    "note": note,
+                }
+            )
+
+    verb = "Would copy" if dry_run else "Copied"
+    print(f"\n{verb} {total_files} file(s) across {len(manifest)} recording(s).")
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Collect per-recording behavior/IMU files for one MitoPark mouse."
+    )
+    parser.add_argument(
+        "--mouse",
+        required=True,
+        help="Mouse ID folder name, e.g. 042025_1mp",
+    )
+    parser.add_argument(
+        "--cohort-root",
+        type=Path,
+        default=Path(r"Y:\3darena_behavior\mitopark_042025"),
+        help="Root of the mitopark_042025 cohort (default: Y:\\3darena_behavior\\mitopark_042025).",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path("./collected"),
+        help="Parent output directory (a <mouse> subfolder is created inside).",
+    )
+    parser.add_argument("--week-min", type=int, default=8)
+    parser.add_argument("--week-max", type=int, default=24)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report the plan without copying any files.",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-copy files that already exist in the output.",
+    )
+    args = parser.parse_args()
+
+    mouse_dir = (args.cohort_root / args.mouse).resolve()
+    if not mouse_dir.is_dir():
+        raise FileNotFoundError(f"Mouse directory not found: {mouse_dir}")
+
+    out_root = (args.out / args.mouse).resolve()
+    print(f"Source: {mouse_dir}")
+    print(f"Output: {out_root}{'  (dry run)' if args.dry_run else ''}\n")
+
+    manifest = collect(
+        mouse_dir=mouse_dir,
+        out_root=out_root,
+        week_min=args.week_min,
+        week_max=args.week_max,
+        dry_run=args.dry_run,
+        overwrite=args.overwrite,
+    )
+
+    if manifest and not args.dry_run:
+        out_root.mkdir(parents=True, exist_ok=True)
+        manifest_path = out_root / "manifest.csv"
+        with manifest_path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(
+                fh,
+                fieldnames=["set", "datetime", "source_dir", "dest_dir", "files_present", "note"],
+            )
+            writer.writeheader()
+            writer.writerows(manifest)
+        print(f"Wrote manifest: {manifest_path}")
+
+
+if __name__ == "__main__":
+    main()
