@@ -430,6 +430,19 @@ def main() -> None:
         action="store_true",
         help="With --convert-harp, keep the source .bin alongside the converted CSV.",
     )
+    parser.add_argument(
+        "--partition",
+        action="store_true",
+        help="After collecting/converting, trim each group to a slice of data "
+        "(see --partition-hours) into per-recording 'partitions/' folders.",
+    )
+    parser.add_argument(
+        "--partition-hours",
+        type=float,
+        default=9.5,
+        help="Total hours of data to keep when --partition is set, split evenly "
+        "across groups (default: 9.5).",
+    )
     args = parser.parse_args()
 
     mouse_dir = (args.cohort_root / args.mouse).resolve()
@@ -462,6 +475,21 @@ def main() -> None:
             writer.writeheader()
             writer.writerows(manifest)
         print(f"Wrote manifest: {manifest_path}")
+
+    if args.partition and not args.dry_run:
+        if not args.convert_harp:
+            print(
+                "Note: partitioning needs the converted Harp CSV; "
+                "re-run with --convert-harp if recordings still hold .bin files.",
+                file=sys.stderr,
+            )
+        _src = Path(__file__).resolve().parent / "src"
+        if str(_src) not in sys.path:
+            sys.path.insert(0, str(_src))
+        from partition import partition  # noqa: E402
+
+        print(f"\nPartitioning {out_root} to {args.partition_hours} h ...")
+        partition(out_root, args.partition_hours)
 
 
 if __name__ == "__main__":
