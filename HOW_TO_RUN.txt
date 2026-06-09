@@ -1,0 +1,71 @@
+============================================================
+HOW TO RUN: collect_mouse_recordings.py
+Collect -> (convert Harp .bin) -> (partition) for one mouse
+============================================================
+
+THE ANATOMY
+-----------
+    uv run  collect_mouse_recordings.py  --mouse <ID>  [output]  [step flags]  [options]
+
+1) LAUNCHER -- "uv run"
+   Always start with this. It runs the script inside the project's .venv,
+   which is where harp-python and static-ffmpeg live.
+   (You'll see a "VIRTUAL_ENV ... will be ignored" warning because the conda
+   env is active -- that's expected and harmless.)
+
+2) SCRIPT -- "collect_mouse_recordings.py"
+   One entry point. Does step 1 (collect), and optionally step 2 (convert)
+   and step 3 (partition).
+
+3) WHICH MOUSE -- "--mouse <ID>"   (required)
+   The folder name under the cohort, e.g. --mouse 042025_2mp
+   Valid: 042025_1mp, 042025_2mp, 042025_3mp
+
+4) WHERE OUTPUT GOES -- "--out <dir>"   (optional, default ./collected)
+   Point it at a roomy drive:  --out H:\collected
+   The script creates  H:\collected\<mouse>\...  inside it.
+
+5) TURN ON THE STEPS YOU WANT (each is just a switch):
+   --convert-harp        Step 2: convert each Harp-Motion*.bin to CSV and
+                         delete the .bin.
+   --partition           Step 3: trim to a data budget, written into
+                         per-recording 'partitions/' folders.
+   --partition-hours 9.5 The budget for step 3. DEFAULT IS 9.5, so only
+                         include this if you want a different number.
+
+
+THE FULL COMMAND (collect + convert + partition)
+------------------------------------------------
+    uv run collect_mouse_recordings.py --mouse 042025_2mp --out H:\collected --convert-harp --partition
+
+That's the whole thing. --partition-hours is omitted because 9.5 is the
+default. Flag order does not matter.
+
+
+ALWAYS DO A DRY RUN FIRST
+-------------------------
+Add --dry-run to preview what WOULD be collected without copying anything
+(it skips convert/partition too):
+
+    uv run collect_mouse_recordings.py --mouse 042025_2mp --dry-run
+
+Then re-run without --dry-run for real.
+
+
+OPTIONAL EXTRAS (only if you need them)
+---------------------------------------
+    --partition-hours 6           use a 6 h budget instead of 9.5
+    --keep-bin                    keep the .bin next to the converted CSV
+    --overwrite                   re-copy/re-convert files that already exist
+    --week-min 8 --week-max 24    change the week range (these are the defaults)
+    --cohort-root <path>          if the cohort moves off
+                                  Y:\3darena_behavior\mitopark_042025
+
+
+NOTE ON STEP 3 (--partition)
+----------------------------
+--partition splits the total hours EVENLY ACROSS ALL GROUPS (each week folder
+plus the two L-DOPA folders). For 042025_1mp that's ~19 groups, so
+9.5 h / 19 ~= 30 min kept per group.
+If you instead meant 9.5 h PER group, or want the L-DOPA folders excluded
+from the split, that can be changed.
