@@ -56,6 +56,8 @@ OPTIONAL EXTRAS (only if you need them)
 ---------------------------------------
     --partition-hours 6           use a 6 h budget instead of 9.5
     --keep-bin                    keep the .bin next to the converted CSV
+    --keep-intermediate           with --partition, DON'T collapse to 4 files;
+                                  keep recording subfolders + originals
     --overwrite                   re-copy/re-convert files that already exist
     --week-min 8 --week-max 24    change the week range (these are the defaults)
     --cohort-root <path>          if the cohort moves off
@@ -69,3 +71,19 @@ plus the two L-DOPA folders). For 042025_1mp that's ~19 groups, so
 9.5 h / 19 ~= 30 min kept per group.
 If you instead meant 9.5 h PER group, or want the L-DOPA folders excluded
 from the split, that can be changed.
+
+After cutting, each group folder is collapsed to EXACTLY 4 files:
+    gh.avi   gh_trackcrop.avi   gh_timestamps.csv   harp_motion.csv
+The recording subfolders, the partitions/ folders, and the unpartitioned
+originals are deleted (locally only -- the NAS is never touched). Weeks with
+several recordings are concatenated in order into one set of 4 files. Use
+--keep-intermediate to skip this and keep the recording subfolders.
+
+So the final local layout is:
+    <out>/<mouse>/
+        week8/   gh.avi  gh_trackcrop.avi  gh_timestamps.csv  harp_motion.csv
+        ...
+        week24/  (4 files)
+        LDOPA_week24_hightier_saline/  (4 files)
+        LDOPA_week24_hightier_ldopa/   (4 files)
+        manifest.csv

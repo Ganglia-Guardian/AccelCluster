@@ -182,6 +182,137 @@ def _cut_recording(ffmpeg: str, ffprobe: str, folder: Path, seconds: float) -> f
     return consumed
 
 
+# --------------------------------------------------------------------------- #
+# finalize: collapse each group to exactly the 4 partitioned files
+# --------------------------------------------------------------------------- #
+# Standard output names placed directly in each group folder.
+FINAL_NAMES = {
+    "gh": "gh.avi",
+    "trackcrop": "gh_trackcrop.avi",
+    "timestamps": "gh_timestamps.csv",
+    "imu": "harp_motion.csv",
+}
+# Source names inside each recording's partitions/ folder.
+_PART_NAMES = {
+    "gh": "gh.avi",
+    "trackcrop": "gh_trackcrop.avi",
+    "timestamps": "gh_timestamps_cut.csv",
+    "imu": "harp_motion_cut.csv",
+}
+
+
+def _video_size(ffprobe: str, video: Path) -> tuple[int, int]:
+    cmd = [
+        ffprobe, "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x",
+        str(video.resolve()),
+    ]
+    out = subprocess.run(cmd, stdout=subprocess.PIPE, text=True).stdout.strip()
+    m = re.match(r"(\d+)x(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _reencode_concat(ffmpeg: str, ffprobe: str, segments: list[Path], out: Path) -> None:
+    """Stitch heterogeneous segments by re-encoding through the concat filter.
+
+    Each segment is scaled/padded to the first segment's dimensions, so segments
+    that differ in resolution, codec, or timebase still join into one video.
+    """
+    w, h = _video_size(ffprobe, segments[0])
+    inputs: list[str] = []
+    for seg in segments:
+        inputs += ["-i", str(seg.resolve())]
+    scale = (
+        "scale={w}:{h}:force_original_aspect_ratio=decrease,"
+        "pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    ).format(w=w or 2, h=h or 2)
+    labels = "".join(f"[v{i}]" for i in range(len(segments)))
+    fchain = ";".join(f"[{i}:v]{scale}[v{i}]" for i in range(len(segments)))
+    fcomplex = f"{fchain};{labels}concat=n={len(segments)}:v=1[outv]"
+    cmd = [ffmpeg, "-v", "error", "-y", *inputs,
+           "-filter_complex", fcomplex, "-map", "[outv]",
+           "-c:v", "mjpeg", "-q:v", "3", str(out.resolve())]
+    subprocess.run(cmd, check=True)
+
+
+def _concat_videos(ffmpeg: str, ffprobe: str, segments: list[Path], out: Path) -> None:
+    """Concatenate video segments into a single continuous file.
+
+    Tries a fast lossless stream copy first. Stream-copy concat only works when
+    every segment shares the same codec/resolution/timebase; otherwise it
+    silently drops or garbles segments. So we verify the stitched duration
+    against the sum of the inputs and, if it came up short, fall back to a
+    re-encode (via the concat filter) that normalises the segments into one
+    clean video regardless of their parameters.
+    """
+    if len(segments) == 1:
+        shutil.copy2(segments[0], out)
+        return
+
+    listfile = out.with_name(out.stem + "_concat.txt")
+    with open(listfile, "w", encoding="utf-8") as fh:
+        for seg in segments:
+            fh.write(f"file '{seg.resolve().as_posix()}'\n")
+
+    expected = sum(_video_duration(ffprobe, s) for s in segments)
+    copy_cmd = [ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0",
+                "-i", str(listfile), "-c", "copy", str(out.resolve())]
+    subprocess.run(copy_cmd, check=False)
+    listfile.unlink(missing_ok=True)
+
+    got = _video_duration(ffprobe, out) if out.is_file() else 0.0
+    if got + 0.5 < expected * 0.98:  # copy dropped/garbled segments
+        print(
+            f"  ! {out.parent.name}/{out.name}: stream-copy concat produced "
+            f"{got:.1f}s of {expected:.1f}s; re-encoding to stitch cleanly.",
+            file=sys.stderr,
+        )
+        _reencode_concat(ffmpeg, ffprobe, segments, out)
+
+
+def _concat_csv(segments: list[Path], out: Path, header_rows: int) -> None:
+    """Append CSV segments; keep the header from the first only."""
+    with open(out, "w", newline="", encoding="utf-8") as fout:
+        for i, seg in enumerate(segments):
+            with open(seg, "r", newline="", encoding="utf-8") as fin:
+                lines = fin.readlines()
+            if i > 0 and header_rows:
+                lines = lines[header_rows:]
+            fout.writelines(lines)
+
+
+def _finalize_group(ffmpeg: str, ffprobe: str, group: Path, keep_intermediate: bool = False) -> None:
+    """Collapse a group to exactly the 4 files (combining multiple recordings)."""
+    recordings = sorted(
+        d for d in group.iterdir() if d.is_dir() and d.name != "partitions"
+    )
+    segs = [r / "partitions" for r in recordings if (r / "partitions").is_dir()]
+    if not segs:
+        return  # nothing partitioned (or already finalized)
+
+    parts: dict[str, list[Path]] = {}
+    for key, name in _PART_NAMES.items():
+        files = [s / name for s in segs if (s / name).is_file()]
+        if len(files) != len(segs):
+            print(f"  ! {group.name}: missing {name} in some recordings; skipping finalize.",
+                  file=sys.stderr)
+            return
+        parts[key] = files
+
+    if len(segs) == 1:
+        for key, files in parts.items():
+            shutil.move(str(files[0]), str(group / FINAL_NAMES[key]))
+    else:
+        _concat_videos(ffmpeg, ffprobe, parts["gh"], group / FINAL_NAMES["gh"])
+        _concat_videos(ffmpeg, ffprobe, parts["trackcrop"], group / FINAL_NAMES["trackcrop"])
+        _concat_csv(parts["timestamps"], group / FINAL_NAMES["timestamps"], header_rows=0)
+        _concat_csv(parts["imu"], group / FINAL_NAMES["imu"], header_rows=1)
+
+    if not keep_intermediate:
+        for rec in recordings:
+            shutil.rmtree(rec, ignore_errors=True)
+
+
 def _cut_group(ffmpeg: str, ffprobe: str, seconds: float, group: Path) -> None:
     recordings = sorted(
         d for d in group.iterdir() if d.is_dir() and d.name != "partitions"
@@ -198,8 +329,18 @@ def _cut_group(ffmpeg: str, ffprobe: str, seconds: float, group: Path) -> None:
         remaining -= consumed
 
 
-def partition(data_path: Path | str, hours: float = DEFAULT_HOURS) -> None:
-    """Partition every group under ``data_path`` to a total of ``hours`` of data."""
+def partition(
+    data_path: Path | str,
+    hours: float = DEFAULT_HOURS,
+    keep_intermediate: bool = False,
+) -> None:
+    """Partition every group under ``data_path`` to a total of ``hours`` of data.
+
+    Each group folder is then collapsed (unless ``keep_intermediate``) to exactly
+    the four partitioned files -- gh.avi, gh_trackcrop.avi, gh_timestamps.csv,
+    harp_motion.csv -- with the recording subfolders and unpartitioned originals
+    removed. Only the local tree under ``data_path`` is touched.
+    """
     data_path = Path(data_path).resolve()
     groups = sorted(d for d in data_path.iterdir() if d.is_dir())
     if not groups:
@@ -215,6 +356,10 @@ def partition(data_path: Path | str, hours: float = DEFAULT_HOURS) -> None:
     for group in groups:
         print(f"[{group.name}]")
         _cut_group(ffmpeg, ffprobe, seconds_per_group, group)
+        try:
+            _finalize_group(ffmpeg, ffprobe, group, keep_intermediate=keep_intermediate)
+        except Exception as exc:  # keep one bad group from aborting the rest
+            print(f"  ! {group.name}: finalize failed: {exc}", file=sys.stderr)
 
 
 def main() -> None:
@@ -232,8 +377,14 @@ def main() -> None:
         default=Path.cwd(),
         help="Path to the collected mouse folder (defaults to the current directory).",
     )
+    parser.add_argument(
+        "--keep-intermediate",
+        action="store_true",
+        help="Keep recording subfolders and unpartitioned originals instead of "
+        "collapsing each group to the 4 final files.",
+    )
     args = parser.parse_args()
-    partition(args.path, args.hours)
+    partition(args.path, args.hours, keep_intermediate=args.keep_intermediate)
 
 
 if __name__ == "__main__":

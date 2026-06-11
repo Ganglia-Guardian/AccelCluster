@@ -443,6 +443,12 @@ def main() -> None:
         help="Total hours of data to keep when --partition is set, split evenly "
         "across groups (default: 9.5).",
     )
+    parser.add_argument(
+        "--keep-intermediate",
+        action="store_true",
+        help="With --partition, keep recording subfolders and unpartitioned "
+        "originals instead of collapsing each group to the 4 final files.",
+    )
     args = parser.parse_args()
 
     mouse_dir = (args.cohort_root / args.mouse).resolve()
@@ -489,7 +495,7 @@ def main() -> None:
         from partition import partition  # noqa: E402
 
         print(f"\nPartitioning {out_root} to {args.partition_hours} h ...")
-        partition(out_root, args.partition_hours)
+        partition(out_root, args.partition_hours, keep_intermediate=args.keep_intermediate)
 
 
 if __name__ == "__main__":
