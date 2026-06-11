@@ -291,7 +291,8 @@ def process_harp_motion_files(root_dir, subdir_order, win_size=60):
         # If df has fewer than 14 columns, add empty columns first
         while df.shape[1] < 14:
             df[df.shape[1]] = 0  # add new column filled with zeros
-        df.iloc[:, 13] = pair[1] # add name of folders to know where each datapoint comes from
+        df[13] = df[13].astype(object) # convert to Int64 to allow for NaN values if needed
+        df[13] = pair[1] # add name of folders to know where each datapoint comes from
 
         if idx == 0:
             first_file_increment = get_timestamp_increment(df)
