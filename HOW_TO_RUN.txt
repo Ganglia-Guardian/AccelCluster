@@ -54,6 +54,12 @@ Then re-run without --dry-run for real.
 
 OPTIONAL EXTRAS (only if you need them)
 ---------------------------------------
+    --arena open                  pull the open-field (open_arena) recordings
+                                  instead of high-tier (arenah). Default: high.
+                                  Switches both the weekly recordings AND the
+                                  L-DOPA folders (hightier -> openarena). Open
+                                  weeks reuse the same week<N> output names, so
+                                  give it a separate --out to avoid mixing.
     --partition-hours 6           use a 6 h budget instead of 9.5
     --keep-bin                    keep the .bin next to the converted CSV
     --keep-intermediate           with --partition, DON'T collapse to 4 files;

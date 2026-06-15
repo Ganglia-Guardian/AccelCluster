@@ -81,6 +81,16 @@ _WEEK_DIR = re.compile(r"^week(\d+)_\d+$")
 # Never matches "open_arena" (no 'h' follows "arena").
 _ARENA_HIGH = re.compile(r"arena_?h", re.IGNORECASE)
 
+# Open-field arena recording folder: "...open_arena..." / "...openarena...".
+_ARENA_OPEN = re.compile(r"open_?arena", re.IGNORECASE)
+
+# Per arena choice: (week folder-name matcher, L-DOPA tier token in folder names).
+# The L-DOPA challenge folders are named ..._hightier_<cond> / ..._openarena_<cond>.
+_ARENA = {
+    "high": (_ARENA_HIGH, "hightier"),
+    "open": (_ARENA_OPEN, "openarena"),
+}
+
 # Any path component containing one of these markers is not a real recording
 # directory (clustering artefacts, dupes, multi-week comparison bundles).
 _EXCLUDE_MARKERS = (
@@ -233,12 +243,13 @@ def find_recordings(search_root: Path) -> list[Recording]:
     return recordings
 
 
-def _week_search_roots(week_dir: Path) -> list[Path]:
-    """The high-tier arena recording folder(s) inside a week directory."""
+def _week_search_roots(week_dir: Path, arena: str = "high") -> list[Path]:
+    """The arena recording folder(s) of the chosen type inside a week directory."""
+    matcher = _ARENA[arena][0]
     return sorted(
         child
         for child in week_dir.iterdir()
-        if child.is_dir() and _ARENA_HIGH.search(child.name)
+        if child.is_dir() and matcher.search(child.name)
     )
 
 
@@ -251,11 +262,14 @@ def _ldopa_post_roots(ldopa_dir: Path) -> list[Path]:
     )
 
 
-def discover_sets(mouse_dir: Path, week_min: int, week_max: int) -> list[tuple[str, Path]]:
+def discover_sets(
+    mouse_dir: Path, week_min: int, week_max: int, arena: str = "high"
+) -> list[tuple[str, Path]]:
     """Return (output_set_name, search_root) pairs to collect from."""
     sets: list[tuple[str, Path]] = []
+    tier = _ARENA[arena][1]
 
-    # Weeks 8-24: the high-tier arena recording folder.
+    # Weeks 8-24: the chosen arena recording folder.
     week_children = []
     for child in mouse_dir.iterdir():
         if not child.is_dir():
@@ -268,9 +282,9 @@ def discover_sets(mouse_dir: Path, week_min: int, week_max: int) -> list[tuple[s
             week_children.append((n, child))
 
     for n, week_dir in sorted(week_children):
-        roots = _week_search_roots(week_dir)
+        roots = _week_search_roots(week_dir, arena)
         if not roots:
-            print(f"  ! week{n}: no arena-high folder under {week_dir.name}", file=sys.stderr)
+            print(f"  ! week{n}: no {arena}-arena folder under {week_dir.name}", file=sys.stderr)
             continue
         if len(roots) == 1:
             sets.append((f"week{n}", roots[0]))
@@ -279,9 +293,9 @@ def discover_sets(mouse_dir: Path, week_min: int, week_max: int) -> list[tuple[s
             for root in roots:
                 sets.append((f"week{n}__{root.name}", root))
 
-    # Week-24 high-tier L-DOPA challenges (saline + ldopa), 'post' only.
+    # Week-24 L-DOPA challenges (saline + ldopa) of the chosen arena, 'post' only.
     for condition in ("saline", "ldopa"):
-        matches = sorted(mouse_dir.glob(f"L_DOPA_for_week24_*_hightier_{condition}"))
+        matches = sorted(mouse_dir.glob(f"L_DOPA_for_week24_*_{tier}_{condition}"))
         for ldopa_dir in matches:
             post_roots = _ldopa_post_roots(ldopa_dir)
             if not post_roots:
@@ -290,7 +304,7 @@ def discover_sets(mouse_dir: Path, week_min: int, week_max: int) -> list[tuple[s
                     file=sys.stderr,
                 )
                 continue
-            label = f"LDOPA_week24_hightier_{condition}"
+            label = f"LDOPA_week24_{tier}_{condition}"
             if len(post_roots) == 1:
                 sets.append((label, post_roots[0]))
             else:
@@ -307,11 +321,12 @@ def collect(
     week_max: int,
     dry_run: bool,
     overwrite: bool,
+    arena: str = "high",
     convert_harp: bool = False,
     keep_bin: bool = False,
 ) -> list[dict[str, str]]:
     manifest: list[dict[str, str]] = []
-    sets = discover_sets(mouse_dir, week_min, week_max)
+    sets = discover_sets(mouse_dir, week_min, week_max, arena)
     if not sets:
         print("No week or L-DOPA folders matched.", file=sys.stderr)
         return manifest
@@ -410,6 +425,13 @@ def main() -> None:
     parser.add_argument("--week-min", type=int, default=8)
     parser.add_argument("--week-max", type=int, default=24)
     parser.add_argument(
+        "--arena",
+        choices=("high", "open"),
+        default="high",
+        help="Which arena recording to pull from each week / L-DOPA folder: "
+        "'high' (high-tier 'arenah'; default) or 'open' (open field 'open_arena').",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Report the plan without copying any files.",
@@ -457,7 +479,15 @@ def main() -> None:
 
     out_root = (args.out / args.mouse).resolve()
     print(f"Source: {mouse_dir}")
-    print(f"Output: {out_root}{'  (dry run)' if args.dry_run else ''}\n")
+    print(f"Arena : {args.arena}")
+    print(f"Output: {out_root}{'  (dry run)' if args.dry_run else ''}")
+    if args.arena == "open":
+        print(
+            "Note: open-arena weeks use the same week<N> output names as high-tier; "
+            "use a separate --out to avoid mixing the two.",
+            file=sys.stderr,
+        )
+    print()
 
     manifest = collect(
         mouse_dir=mouse_dir,
@@ -466,6 +496,7 @@ def main() -> None:
         week_max=args.week_max,
         dry_run=args.dry_run,
         overwrite=args.overwrite,
+        arena=args.arena,
         convert_harp=args.convert_harp,
         keep_bin=args.keep_bin,
     )
