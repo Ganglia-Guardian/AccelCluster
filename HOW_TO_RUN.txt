@@ -1,11 +1,27 @@
 ============================================================
 HOW TO RUN: collect_mouse_recordings.py
-Collect -> (convert Harp .bin) -> (partition) for one mouse
+Pull a partitioned slice of each recording for one mouse
 ============================================================
+
+TWO FLOWS (pick one)
+--------------------
+SOURCE MODE (the default).
+   Reads straight from the NAS and only pulls what the data budget needs:
+   the Harp .bin and timestamps .csv are transferred whole, the .bin is
+   converted to a CSV, and only the budgeted leading seconds of each video are
+   copied across (ffmpeg reads just that much of the source file -- the full
+   4-hour video is never pulled). The result is the same partitioned 4-file
+   groups you'd get the old way, but far faster when you only want a few minutes
+   from long recordings. Source mode ALWAYS converts Harp and ALWAYS partitions.
+
+COPY-DATA MODE ("--copy-data").
+   The old flow: copy every file whole into the output, then optionally
+   --convert-harp and --partition the local copies. Use this when you want the
+   full, untrimmed recordings on disk.
 
 THE ANATOMY
 -----------
-    uv run  collect_mouse_recordings.py  --mouse <ID>  [output]  [step flags]  [options]
+    uv run  collect_mouse_recordings.py  --mouse <ID>  [output]  [budget]  [options]
 
 1) LAUNCHER -- "uv run"
    Always start with this. It runs the script inside the project's .venv,
@@ -14,8 +30,8 @@ THE ANATOMY
    env is active -- that's expected and harmless.)
 
 2) SCRIPT -- "collect_mouse_recordings.py"
-   One entry point. Does step 1 (collect), and optionally step 2 (convert)
-   and step 3 (partition).
+   One entry point. By default it pulls a partitioned slice from the NAS;
+   add --copy-data for the copy-everything-then-process flow.
 
 3) WHICH MOUSE -- "--mouse <ID>"   (required)
    The folder name under the cohort, e.g. --mouse 042025_2mp
@@ -25,21 +41,30 @@ THE ANATOMY
    Point it at a roomy drive:  --out H:\collected
    The script creates  H:\collected\<mouse>\...  inside it.
 
-5) TURN ON THE STEPS YOU WANT (each is just a switch):
-   --convert-harp        Step 2: convert each Harp-Motion*.bin to CSV and
-                         delete the .bin.
-   --partition           Step 3: trim to a data budget, written into
-                         per-recording 'partitions/' folders.
-   --partition-hours 9.5 The budget for step 3. DEFAULT IS 9.5, so only
-                         include this if you want a different number.
+5) THE BUDGET -- "--partition-hours 9.5"
+   Total hours of data to keep, split evenly across groups. DEFAULT IS 9.5,
+   so only include this if you want a different number. To grab "just a few
+   minutes from many mice", set it small (e.g. --partition-hours 0.5).
+
+   These flags only matter in --copy-data mode (source mode does both already):
+   --convert-harp        Convert each Harp-Motion*.bin to CSV and delete the .bin.
+   --partition           Trim the local copies to --partition-hours.
 
 
-THE FULL COMMAND (collect + convert + partition)
+THE FULL COMMAND (source mode -- the usual case)
 ------------------------------------------------
-    uv run collect_mouse_recordings.py --mouse 042025_2mp --out H:\collected --convert-harp --partition
+    uv run collect_mouse_recordings.py --mouse 042025_2mp --out H:\collected
 
-That's the whole thing. --partition-hours is omitted because 9.5 is the
-default. Flag order does not matter.
+That's the whole thing. It converts + partitions to the default 9.5 h budget
+automatically. Add --partition-hours N for a different budget. Flag order does
+not matter.
+
+THE FULL COMMAND (copy-data -- full untrimmed recordings)
+---------------------------------------------------------
+    uv run collect_mouse_recordings.py --mouse 042025_2mp --out H:\collected --copy-data --convert-harp --partition
+
+Drop --partition to keep whole recordings; drop --convert-harp to leave the
+.bin files in place.
 
 
 ALWAYS DO A DRY RUN FIRST
@@ -60,10 +85,13 @@ OPTIONAL EXTRAS (only if you need them)
                                   (hightier -> openarena). See WILDTYPE below for
                                   the wildtype arena choices.
     --partition-hours 6           use a 6 h budget instead of 9.5
+    --copy-data                   use the old copy-everything flow instead of
+                                  pulling slices from the NAS (see TWO FLOWS)
     --keep-bin                    keep the .bin next to the converted CSV
-    --keep-intermediate           with --partition, DON'T collapse to 4 files;
-                                  keep recording subfolders + originals
-    --overwrite                   re-copy/re-convert files that already exist
+    --keep-intermediate           DON'T collapse to 4 files; keep recording
+                                  subfolders + originals (both flows)
+    --overwrite                   re-pull/re-copy outputs that already exist
+                                  (source mode: rebuild an already-finalized group)
     --week-min 8 --week-max 24    change the week range (these are the defaults)
     --cohort-root <path>          if the cohort moves off
                                   Y:\3darena_behavior\mitopark_042025
@@ -77,7 +105,7 @@ arena type. Add --wildtype and point --cohort-root at it:
 
     uv run collect_mouse_recordings.py --wildtype \
         --cohort-root Y:\3darena_behavior\wildtype_062425 \
-        --out H:\collected_wt --convert-harp --partition
+        --out H:\collected_wt
 
 Key differences from mitopark:
   - --mouse is OPTIONAL. Omit it to process EVERY {date}_{id} mouse in the
@@ -88,20 +116,21 @@ Key differences from mitopark:
     .xlsx/.txt sidecars, clustering/visualization bundles, and the "Climbing_"
     open-arena variant.
   - Output goes to <out>/<cohort-name>/<mouse_id>/...  (or <out>/<mouse> if you
-    passed --mouse). Each mouse is one partition group, so --partition splits the
-    hours budget across mice.
-  - Conversion (--convert-harp) and partitioning (--partition) behave exactly
-    as for mitopark.
+    passed --mouse). Each mouse is one budget group, so the hours budget is
+    split across mice.
+  - Both flows (source mode and --copy-data) behave exactly as for mitopark.
 
 Each arena type reuses the same per-mouse output names, so use a SEPARATE --out
 per arena (e.g. ...\collected_wt_high, ...\collected_wt_open).
 
 
-NOTE ON STEP 3 (--partition)
-----------------------------
---partition splits the total hours EVENLY ACROSS ALL GROUPS (each week folder
+NOTE ON THE BUDGET (--partition-hours)
+--------------------------------------
+The budget splits the total hours EVENLY ACROSS ALL GROUPS (each week folder
 plus the two L-DOPA folders). For 042025_1mp that's ~19 groups, so
-9.5 h / 19 ~= 30 min kept per group.
+9.5 h / 19 ~= 30 min kept per group. Within a group the time is taken from the
+front, across multiple recordings if needed; in source mode, recordings past
+the budget are never transferred at all.
 If you instead meant 9.5 h PER group, or want the L-DOPA folders excluded
 from the split, that can be changed.
 

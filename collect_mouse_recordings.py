@@ -445,10 +445,199 @@ def collect(
     return manifest
 
 
+def _materialize_imu_csv(harp_src: Path, dest_dir: Path, convert_fn, keep_bin: bool) -> Path:
+    """Place the recording's IMU CSV in ``dest_dir`` from its NAS source.
+
+    A ``.bin`` is transferred whole then converted (the combined stream must be
+    fully demuxed before any timestamp is known); a ``.csv`` Harp log is copied
+    as-is. Returns the local CSV path.
+    """
+    if harp_src.suffix.lower() == ".bin":
+        bin_local = dest_dir / harp_src.name
+        shutil.copy2(harp_src, bin_local)
+        csv_local = bin_local.with_suffix(".csv")
+        convert_fn(bin_local, csv_local, delete_bin=not keep_bin)
+        return csv_local
+    csv_local = dest_dir / harp_src.name
+    shutil.copy2(harp_src, csv_local)
+    return csv_local
+
+
+# The four labels a recording must carry to be cut directly from source.
+_SOURCE_REQUIRED = ("gh", "gh_trackcrop", "gh_timestamps", "harp_motion")
+
+
+def collect_from_source(
+    sets: list[tuple[str, Path]],
+    out_root: Path,
+    dry_run: bool,
+    overwrite: bool,
+    partition_hours: float,
+    keep_intermediate: bool = False,
+    keep_bin: bool = False,
+) -> list[dict[str, str]]:
+    """Pull a partitioned slice of each recording straight from the NAS.
+
+    The Harp ``.bin`` and the camera-timestamp ``.csv`` are transferred whole,
+    the ``.bin`` is converted to the IMU CSV, and only the leading seconds of
+    each video are copied across (ffmpeg reads just that much of the source). The
+    ``partition_hours`` budget is split evenly across non-empty sets and consumed
+    front-to-back within each set, so recordings past the budget are never
+    touched. Each set is then collapsed to the four standard files, exactly as
+    the copy-data + partition flow would produce.
+    """
+    # Lazy imports so plain --copy-data collection works without these installed.
+    # partition pulls no heavy deps; harp-python (via harpConvert) and ffmpeg are
+    # only needed for a real run, so a dry-run plan works without them.
+    _src = Path(__file__).resolve().parent / "src"
+    if str(_src) not in sys.path:
+        sys.path.insert(0, str(_src))
+    from partition import (  # noqa: E402
+        FINAL_NAMES,
+        _cut_recording,
+        _finalize_group,
+        ensure_ffmpeg,
+        seconds_per_group,
+    )
+
+    # Discover each set's recordings up front so the budget divides over the
+    # sets that actually yield data (matching partition()'s group count).
+    set_recs: list[tuple[str, Path, list[Recording]]] = []
+    for set_name, search_root in sets:
+        recordings = find_recordings(search_root)
+        print(f"[{set_name}] {len(recordings)} recording(s) in {search_root.name}")
+        if not recordings:
+            print(f"  ! no recordings found under {search_root}", file=sys.stderr)
+            continue
+        set_recs.append((set_name, search_root, sorted(recordings, key=lambda r: r.datetime)))
+
+    manifest: list[dict[str, str]] = []
+    if not set_recs:
+        print("No matching arena folders / recordings found.", file=sys.stderr)
+        return manifest
+
+    per_group = seconds_per_group(partition_hours, len(set_recs))
+    print(
+        f"\nSource mode: {partition_hours} h split across {len(set_recs)} group(s) "
+        f"= {per_group / 60:.1f} min each (front-loaded within a group)."
+        f"{'  (dry run)' if dry_run else ''}"
+    )
+
+    ffmpeg = ffprobe = convert_bin_to_csv = None
+    if not dry_run:
+        from harpConvert import convert_bin_to_csv  # noqa: E402
+        ffmpeg, ffprobe = ensure_ffmpeg()
+
+    for set_name, search_root, recordings in set_recs:
+        group_dir = out_root / set_name
+        if (
+            not overwrite
+            and not dry_run
+            and all((group_dir / name).exists() for name in FINAL_NAMES.values())
+        ):
+            print(f"[{set_name}] already finalized; skipping (use --overwrite to rebuild).")
+            continue
+
+        print(f"[{set_name}] -> {group_dir}")
+        remaining = per_group
+        for rec in recordings:
+            dest_dir = group_dir / rec.datetime
+            note_parts: list[str] = []
+            if rec.missing:
+                note_parts.append("missing=" + "|".join(rec.missing))
+            note_parts.extend(rec.notes)
+
+            if remaining <= 0:
+                print(f"  - {rec.datetime}: skipped (group budget spent)")
+                note_parts.append("skipped: group budget spent")
+                manifest.append(_source_manifest_row(set_name, rec, "", note_parts))
+                continue
+
+            absent = [k for k in _SOURCE_REQUIRED if k not in rec.present]
+            if absent:
+                print(
+                    f"  ! {rec.datetime}: missing {'|'.join(absent)}; skipped "
+                    f"(in {rec.source_dir})",
+                    file=sys.stderr,
+                )
+                note_parts.append("skipped: missing " + "|".join(absent))
+                manifest.append(_source_manifest_row(set_name, rec, "", note_parts))
+                continue
+
+            req_min = remaining / 60
+            print(f"  - {rec.datetime}: pull <= {req_min:.1f} min -> {dest_dir}")
+            if dry_run:
+                manifest.append(
+                    _source_manifest_row(set_name, rec, str(dest_dir), note_parts)
+                )
+                # Assume the recording can satisfy the whole remaining budget; a
+                # short recording would leave more for the next, so this is the
+                # conservative (fewest-recordings) preview.
+                remaining = 0
+                continue
+
+            try:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                imu_csv = _materialize_imu_csv(
+                    rec.present["harp_motion"], dest_dir, convert_bin_to_csv, keep_bin
+                )
+                ts_local = dest_dir / rec.present["gh_timestamps"].name
+                shutil.copy2(rec.present["gh_timestamps"], ts_local)
+
+                consumed = _cut_recording(
+                    ffmpeg,
+                    ffprobe,
+                    rec.present["gh"],             # video, read from the NAS
+                    rec.present["gh_trackcrop"],   # trackcrop video, from the NAS
+                    ts_local,                      # full timestamps CSV, local
+                    imu_csv,                       # converted IMU CSV, local
+                    dest_dir / "partitions",
+                    remaining,
+                )
+            except Exception as exc:  # keep one bad recording from sinking the set
+                print(f"  ! {rec.datetime}: failed: {exc}", file=sys.stderr)
+                note_parts.append(f"failed: {exc}")
+                manifest.append(_source_manifest_row(set_name, rec, str(dest_dir), note_parts))
+                continue
+
+            note_parts.append(f"consumed={consumed:.0f}s")
+            remaining -= consumed
+            manifest.append(_source_manifest_row(set_name, rec, str(dest_dir), note_parts))
+
+        if not dry_run:
+            try:
+                _finalize_group(ffmpeg, ffprobe, group_dir, keep_intermediate=keep_intermediate)
+            except Exception as exc:  # keep one bad group from aborting the rest
+                print(f"  ! {set_name}: finalize failed: {exc}", file=sys.stderr)
+
+    verb = "Would pull" if dry_run else "Pulled"
+    if dry_run:
+        materialized = sum(1 for m in manifest if m["dest_dir"] and "skipped" not in m["note"])
+    else:
+        materialized = sum(1 for m in manifest if "consumed=" in m["note"])
+    print(f"\n{verb} {materialized} recording slice(s) across {len(set_recs)} group(s).")
+    return manifest
+
+
+def _source_manifest_row(
+    set_name: str, rec: Recording, dest_dir: str, note_parts: list[str]
+) -> dict[str, str]:
+    return {
+        "set": set_name,
+        "datetime": rec.datetime,
+        "source_dir": str(rec.source_dir),
+        "dest_dir": dest_dir,
+        "files_present": str(len(rec.present)),
+        "note": "; ".join(note_parts),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Collect per-recording behavior/IMU files for a mitopark or "
-        "wildtype mouse (then optionally convert Harp + partition)."
+        "wildtype mouse. By default a partitioned slice is pulled straight from "
+        "the NAS (videos are read only up to the budget, never copied whole); use "
+        "--copy-data for the old copy-everything-then-process flow."
     )
     parser.add_argument(
         "--mouse",
@@ -488,6 +677,15 @@ def main() -> None:
         "'restricted'.",
     )
     parser.add_argument(
+        "--copy-data",
+        action="store_true",
+        help="Opt in to the old flow: copy every file whole, then optionally "
+        "--convert-harp and --partition the local copies. Without this flag the "
+        "default is source mode: transfer the Harp .bin and timestamps .csv whole, "
+        "convert the .bin, and pull only the budgeted leading seconds of each video "
+        "directly from the NAS.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Report the plan without copying any files.",
@@ -495,37 +693,39 @@ def main() -> None:
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Re-copy files that already exist in the output.",
+        help="Re-copy files that already exist in the output. In source mode, "
+        "rebuild a group whose 4 final files already exist.",
     )
     parser.add_argument(
         "--convert-harp",
         action="store_true",
-        help="After copying, convert each Harp-Motion*.bin to CSV (harp-python) "
-        "and delete the .bin so only the data CSV remains.",
+        help="--copy-data only: convert each Harp-Motion*.bin to CSV (harp-python) "
+        "and delete the .bin so only the data CSV remains. (Source mode always "
+        "converts.)",
     )
     parser.add_argument(
         "--keep-bin",
         action="store_true",
-        help="With --convert-harp, keep the source .bin alongside the converted CSV.",
+        help="Keep the source .bin alongside the converted CSV (both flows).",
     )
     parser.add_argument(
         "--partition",
         action="store_true",
-        help="After collecting/converting, trim each group to a slice of data "
-        "(see --partition-hours) into per-recording 'partitions/' folders.",
+        help="--copy-data only: after copying/converting, trim each group to a "
+        "slice of data (see --partition-hours). Source mode always partitions.",
     )
     parser.add_argument(
         "--partition-hours",
         type=float,
         default=9.5,
-        help="Total hours of data to keep when --partition is set, split evenly "
-        "across groups (default: 9.5).",
+        help="Total hours of data to keep, split evenly across groups (default: "
+        "9.5). The budget for source mode, and for --copy-data --partition.",
     )
     parser.add_argument(
         "--keep-intermediate",
         action="store_true",
-        help="With --partition, keep recording subfolders and unpartitioned "
-        "originals instead of collapsing each group to the 4 final files.",
+        help="Keep recording subfolders and unpartitioned originals instead of "
+        "collapsing each group to the 4 final files (both flows).",
     )
     args = parser.parse_args()
 
@@ -558,8 +758,9 @@ def main() -> None:
         out_name, source_desc = args.mouse, mouse_dir
 
     out_root = (args.out / out_name).resolve()
+    flow = "copy-data" if args.copy_data else f"source ({args.partition_hours} h)"
     print(f"Source: {source_desc}")
-    print(f"Mode  : {'wildtype' if args.wildtype else 'mitopark'}  |  arena: {arena}")
+    print(f"Mode  : {'wildtype' if args.wildtype else 'mitopark'}  |  arena: {arena}  |  flow: {flow}")
     print(f"Output: {out_root}{'  (dry run)' if args.dry_run else ''}")
     print(
         "Note: each arena type reuses the same group output names; use a separate "
@@ -568,14 +769,31 @@ def main() -> None:
     )
     print()
 
-    manifest = collect(
-        sets=sets,
-        out_root=out_root,
-        dry_run=args.dry_run,
-        overwrite=args.overwrite,
-        convert_harp=args.convert_harp,
-        keep_bin=args.keep_bin,
-    )
+    if args.copy_data:
+        manifest = collect(
+            sets=sets,
+            out_root=out_root,
+            dry_run=args.dry_run,
+            overwrite=args.overwrite,
+            convert_harp=args.convert_harp,
+            keep_bin=args.keep_bin,
+        )
+    else:
+        if args.convert_harp or args.partition:
+            print(
+                "Note: source mode always converts Harp and partitions; "
+                "--convert-harp/--partition are redundant here.",
+                file=sys.stderr,
+            )
+        manifest = collect_from_source(
+            sets=sets,
+            out_root=out_root,
+            dry_run=args.dry_run,
+            overwrite=args.overwrite,
+            partition_hours=args.partition_hours,
+            keep_intermediate=args.keep_intermediate,
+            keep_bin=args.keep_bin,
+        )
 
     if manifest and not args.dry_run:
         out_root.mkdir(parents=True, exist_ok=True)
@@ -589,7 +807,9 @@ def main() -> None:
             writer.writerows(manifest)
         print(f"Wrote manifest: {manifest_path}")
 
-    if args.partition and not args.dry_run:
+    # The copy-data flow leaves whole files on disk; partition them as a second
+    # step. Source mode has already produced the partitioned 4-file groups.
+    if args.copy_data and args.partition and not args.dry_run:
         if not args.convert_harp:
             print(
                 "Note: partitioning needs the converted Harp CSV; "

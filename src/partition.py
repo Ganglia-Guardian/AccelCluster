@@ -120,18 +120,31 @@ def _recording_files(folder: Path) -> tuple[Path, Path, Path, Path]:
     return vid, tc, ts, imu
 
 
-def _cut_recording(ffmpeg: str, ffprobe: str, folder: Path, seconds: float) -> float:
+def _cut_recording(
+    ffmpeg: str,
+    ffprobe: str,
+    vid: Path,
+    tc: Path,
+    ts_csv: Path,
+    imu_csv: Path,
+    out_dir: Path,
+    seconds: float,
+) -> float:
     """Trim one recording to ``seconds`` (bounded by its video duration).
 
-    Writes the trimmed IMU CSV, both videos, and the camera-timestamp CSV into
-    ``folder/partitions``. Returns the number of seconds actually consumed.
+    The four sources are passed explicitly so the videos may live on a remote
+    share while the CSVs are local: ``-t`` is an *input* option in
+    ``_ffmpeg_trim``, so ffmpeg reads only the leading ``consumed`` seconds of
+    each video and never pulls the whole file across the network. The IMU CSV is
+    the master clock -- ``consumed`` comes from its timestamps and both videos
+    plus the camera-timestamp CSV are trimmed to match. Writes the four trimmed
+    files into ``out_dir``; returns the number of seconds actually consumed.
     """
-    vid, tc, ts_csv, imu_csv = _recording_files(folder)
+    label = out_dir.parent.name or out_dir.name
     duration = _video_duration(ffprobe, vid)
     cut = min(seconds, duration) if duration > 0 else seconds
 
-    out_dir = folder / "partitions"
-    out_dir.mkdir(exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1) Trim the IMU CSV by timestamp; record how much time was actually covered.
     consumed = cut
@@ -160,7 +173,7 @@ def _cut_recording(ffmpeg: str, ffprobe: str, folder: Path, seconds: float) -> f
             short = cut - consumed
             if short > 1:
                 print(
-                    f"  ! {folder.name}: IMU ended {short:.0f}s short of the "
+                    f"  ! {label}: IMU ended {short:.0f}s short of the "
                     f"{cut:.0f}s request.",
                     file=sys.stderr,
                 )
@@ -180,6 +193,18 @@ def _cut_recording(ffmpeg: str, ffprobe: str, folder: Path, seconds: float) -> f
             writer.writerow(row)
 
     return consumed
+
+
+def _cut_recording_in_folder(ffmpeg: str, ffprobe: str, folder: Path, seconds: float) -> float:
+    """Trim a fully-copied local recording folder into ``folder/partitions``.
+
+    Thin wrapper used by the copy-data flow: it discovers the four files already
+    sitting in ``folder`` and hands them to :func:`_cut_recording`.
+    """
+    vid, tc, ts_csv, imu_csv = _recording_files(folder)
+    return _cut_recording(
+        ffmpeg, ffprobe, vid, tc, ts_csv, imu_csv, folder / "partitions", seconds
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -313,6 +338,11 @@ def _finalize_group(ffmpeg: str, ffprobe: str, group: Path, keep_intermediate: b
             shutil.rmtree(rec, ignore_errors=True)
 
 
+def seconds_per_group(hours: float, n_groups: int) -> float:
+    """Split an ``hours`` budget evenly across ``n_groups`` (0 if no groups)."""
+    return (hours * 3600.0) / n_groups if n_groups else 0.0
+
+
 def _cut_group(ffmpeg: str, ffprobe: str, seconds: float, group: Path) -> None:
     recordings = sorted(
         d for d in group.iterdir() if d.is_dir() and d.name != "partitions"
@@ -325,7 +355,7 @@ def _cut_group(ffmpeg: str, ffprobe: str, seconds: float, group: Path) -> None:
     for folder in recordings:
         if remaining <= 0:
             break
-        consumed = _cut_recording(ffmpeg, ffprobe, folder, remaining)
+        consumed = _cut_recording_in_folder(ffmpeg, ffprobe, folder, remaining)
         remaining -= consumed
 
 
@@ -348,14 +378,14 @@ def partition(
         return
 
     ffmpeg, ffprobe = ensure_ffmpeg()
-    seconds_per_group = (hours * 3600.0) / len(groups)
+    per_group = seconds_per_group(hours, len(groups))
     print(
         f"Partitioning {len(groups)} group(s) to {hours} h total "
-        f"({seconds_per_group / 60:.1f} min each)."
+        f"({per_group / 60:.1f} min each)."
     )
     for group in groups:
         print(f"[{group.name}]")
-        _cut_group(ffmpeg, ffprobe, seconds_per_group, group)
+        _cut_group(ffmpeg, ffprobe, per_group, group)
         try:
             _finalize_group(ffmpeg, ffprobe, group, keep_intermediate=keep_intermediate)
         except Exception as exc:  # keep one bad group from aborting the rest
