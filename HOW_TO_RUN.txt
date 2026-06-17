@@ -54,12 +54,11 @@ Then re-run without --dry-run for real.
 
 OPTIONAL EXTRAS (only if you need them)
 ---------------------------------------
-    --arena open                  pull the open-field (open_arena) recordings
-                                  instead of high-tier (arenah). Default: high.
-                                  Switches both the weekly recordings AND the
-                                  L-DOPA folders (hightier -> openarena). Open
-                                  weeks reuse the same week<N> output names, so
-                                  give it a separate --out to avoid mixing.
+    --arena open                  (mitopark) pull open-field (open_arena) instead
+                                  of high-tier (arenah). Default: high. Switches
+                                  both the weekly recordings AND the L-DOPA folders
+                                  (hightier -> openarena). See WILDTYPE below for
+                                  the wildtype arena choices.
     --partition-hours 6           use a 6 h budget instead of 9.5
     --keep-bin                    keep the .bin next to the converted CSV
     --keep-intermediate           with --partition, DON'T collapse to 4 files;
@@ -68,6 +67,34 @@ OPTIONAL EXTRAS (only if you need them)
     --week-min 8 --week-max 24    change the week range (these are the defaults)
     --cohort-root <path>          if the cohort moves off
                                   Y:\3darena_behavior\mitopark_042025
+
+
+WILDTYPE COHORT (--wildtype)
+----------------------------
+The wildtype cohort has a different layout: a cohort folder holds {date}_{id}
+mouse folders (e.g. 011625_2), and each mouse holds one recording folder per
+arena type. Add --wildtype and point --cohort-root at it:
+
+    uv run collect_mouse_recordings.py --wildtype \
+        --cohort-root Y:\3darena_behavior\wildtype_062425 \
+        --out H:\collected_wt --convert-harp --partition
+
+Key differences from mitopark:
+  - --mouse is OPTIONAL. Omit it to process EVERY {date}_{id} mouse in the
+    cohort (the usual case). Give --mouse 011625_2 to do just one.
+  - --arena chooses the arena type. Wildtype options:
+        high_tier (default), mid_tier, low_tier, open, restricted
+  - Non-mouse folders are ignored automatically: Video_Clip_Example, the
+    .xlsx/.txt sidecars, clustering/visualization bundles, and the "Climbing_"
+    open-arena variant.
+  - Output goes to <out>/<cohort-name>/<mouse_id>/...  (or <out>/<mouse> if you
+    passed --mouse). Each mouse is one partition group, so --partition splits the
+    hours budget across mice.
+  - Conversion (--convert-harp) and partitioning (--partition) behave exactly
+    as for mitopark.
+
+Each arena type reuses the same per-mouse output names, so use a SEPARATE --out
+per arena (e.g. ...\collected_wt_high, ...\collected_wt_open).
 
 
 NOTE ON STEP 3 (--partition)

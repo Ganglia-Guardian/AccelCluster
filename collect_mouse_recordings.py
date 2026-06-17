@@ -77,19 +77,25 @@ _WANTED = {
 # "weeks8_10_12_14_24_clustering10hr", etc.
 _WEEK_DIR = re.compile(r"^week(\d+)_\d+$")
 
-# High-tier arena recording folder: "...arenah..." or "...arena_h...".
-# Never matches "open_arena" (no 'h' follows "arena").
-_ARENA_HIGH = re.compile(r"arena_?h", re.IGNORECASE)
-
-# Open-field arena recording folder: "...open_arena..." / "...openarena...".
-_ARENA_OPEN = re.compile(r"open_?arena", re.IGNORECASE)
-
-# Per arena choice: (week folder-name matcher, L-DOPA tier token in folder names).
-# The L-DOPA challenge folders are named ..._hightier_<cond> / ..._openarena_<cond>.
-_ARENA = {
-    "high": (_ARENA_HIGH, "hightier"),
-    "open": (_ARENA_OPEN, "openarena"),
+# Arena recording-folder matchers, by --arena choice (matched case-insensitively
+# against the folder name). "arena_?h/l/m" catches "arenaH"/"arena_h"/"arenah";
+# "restric.?ed" tolerates the "restriced" misspelling seen in the wildtype data.
+# Never matches "open_arena" for the tier letters (no h/l/m follows "arena" there).
+_ARENA_MATCHERS = {
+    "high": re.compile(r"arena_?h", re.IGNORECASE),        # mitopark high-tier
+    "open": re.compile(r"open_?arena", re.IGNORECASE),
+    "high_tier": re.compile(r"arena_?h", re.IGNORECASE),   # wildtype tiers
+    "mid_tier": re.compile(r"arena_?m", re.IGNORECASE),
+    "low_tier": re.compile(r"arena_?l", re.IGNORECASE),
+    "restricted": re.compile(r"restric.?ed_?arena", re.IGNORECASE),
 }
+
+# Mitopark only: L-DOPA folders are ..._hightier_<cond> / ..._openarena_<cond>.
+_LDOPA_TIER = {"high": "hightier", "open": "openarena"}
+
+# Wildtype mouse folder: a "{date}_{id}" prefix, e.g. 011625_2 (date=6 digits,
+# id=int). Excludes Video_Clip_Example, the .xlsx/.txt sidecars, etc.
+_MOUSE_DIR = re.compile(r"^\d{6}_\d+")
 
 # Any path component containing one of these markers is not a real recording
 # directory (clustering artefacts, dupes, multi-week comparison bundles).
@@ -103,6 +109,14 @@ _EXCLUDE_MARKERS = (
     "results",
     "comp",
     " - copy",
+    # Wildtype extras: analysis/visualization bundles, climbing paradigm, examples.
+    "all_arenas",
+    "climbing",
+    "video_clip",
+    "partition",
+    "partion",  # misspelling seen in the data ("Partion-evaluation")
+    "evaluation",
+    "viz",
 )
 
 # Output labels and the wanted-key(s) that satisfy each, in preference order.
@@ -245,7 +259,7 @@ def find_recordings(search_root: Path) -> list[Recording]:
 
 def _week_search_roots(week_dir: Path, arena: str = "high") -> list[Path]:
     """The arena recording folder(s) of the chosen type inside a week directory."""
-    matcher = _ARENA[arena][0]
+    matcher = _ARENA_MATCHERS[arena]
     return sorted(
         child
         for child in week_dir.iterdir()
@@ -267,7 +281,7 @@ def discover_sets(
 ) -> list[tuple[str, Path]]:
     """Return (output_set_name, search_root) pairs to collect from."""
     sets: list[tuple[str, Path]] = []
-    tier = _ARENA[arena][1]
+    tier = _LDOPA_TIER.get(arena)
 
     # Weeks 8-24: the chosen arena recording folder.
     week_children = []
@@ -294,41 +308,71 @@ def discover_sets(
                 sets.append((f"week{n}__{root.name}", root))
 
     # Week-24 L-DOPA challenges (saline + ldopa) of the chosen arena, 'post' only.
-    for condition in ("saline", "ldopa"):
-        matches = sorted(mouse_dir.glob(f"L_DOPA_for_week24_*_{tier}_{condition}"))
-        for ldopa_dir in matches:
-            post_roots = _ldopa_post_roots(ldopa_dir)
-            if not post_roots:
-                print(
-                    f"  ! L-DOPA {condition}: no 'post' folder under {ldopa_dir.name}",
-                    file=sys.stderr,
-                )
-                continue
-            label = f"LDOPA_week24_{tier}_{condition}"
-            if len(post_roots) == 1:
-                sets.append((label, post_roots[0]))
-            else:
-                for root in post_roots:
-                    sets.append((f"{label}__{root.name}", root))
+    # Only the high/open arenas have L-DOPA folders (hightier/openarena).
+    if tier:
+        for condition in ("saline", "ldopa"):
+            matches = sorted(mouse_dir.glob(f"L_DOPA_for_week24_*_{tier}_{condition}"))
+            for ldopa_dir in matches:
+                post_roots = _ldopa_post_roots(ldopa_dir)
+                if not post_roots:
+                    print(
+                        f"  ! L-DOPA {condition}: no 'post' folder under {ldopa_dir.name}",
+                        file=sys.stderr,
+                    )
+                    continue
+                label = f"LDOPA_week24_{tier}_{condition}"
+                if len(post_roots) == 1:
+                    sets.append((label, post_roots[0]))
+                else:
+                    for root in post_roots:
+                        sets.append((f"{label}__{root.name}", root))
 
     return sets
 
 
+def discover_sets_wildtype(
+    mouse_dirs: list[Path], arena: str
+) -> list[tuple[str, Path]]:
+    """Wildtype layout: one (mouse_id, arena_folder) set per mouse.
+
+    Each ``{date}_{id}`` mouse folder holds one recording folder per arena type
+    (high/mid/low tier, open, restricted). We pick the chosen arena's folder and
+    let ``find_recordings`` discover the recording(s) inside it, exactly as for a
+    mitopark week. Clustering/visualization/example folders are skipped.
+    """
+    matcher = _ARENA_MATCHERS[arena]
+    sets: list[tuple[str, Path]] = []
+    for mouse_dir in sorted(mouse_dirs):
+        arena_folders = sorted(
+            child
+            for child in mouse_dir.iterdir()
+            if child.is_dir()
+            and matcher.search(child.name)
+            and not _is_excluded(Path(child.name))
+        )
+        if not arena_folders:
+            print(f"  ! {mouse_dir.name}: no {arena} arena folder", file=sys.stderr)
+            continue
+        if len(arena_folders) == 1:
+            sets.append((mouse_dir.name, arena_folders[0]))
+        else:
+            # Rare; keep them distinct rather than silently dropping.
+            for folder in arena_folders:
+                sets.append((f"{mouse_dir.name}__{folder.name}", folder))
+    return sets
+
+
 def collect(
-    mouse_dir: Path,
+    sets: list[tuple[str, Path]],
     out_root: Path,
-    week_min: int,
-    week_max: int,
     dry_run: bool,
     overwrite: bool,
-    arena: str = "high",
     convert_harp: bool = False,
     keep_bin: bool = False,
 ) -> list[dict[str, str]]:
     manifest: list[dict[str, str]] = []
-    sets = discover_sets(mouse_dir, week_min, week_max, arena)
     if not sets:
-        print("No week or L-DOPA folders matched.", file=sys.stderr)
+        print("No matching arena folders / recordings found.", file=sys.stderr)
         return manifest
 
     convert_bin_to_csv = None
@@ -403,33 +447,45 @@ def collect(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Collect per-recording behavior/IMU files for one MitoPark mouse."
+        description="Collect per-recording behavior/IMU files for a mitopark or "
+        "wildtype mouse (then optionally convert Harp + partition)."
     )
     parser.add_argument(
         "--mouse",
-        required=True,
-        help="Mouse ID folder name, e.g. 042025_1mp",
+        default=None,
+        help="Mouse ID folder name, e.g. 042025_1mp (mitopark) or 011625_2 "
+        "(wildtype). Required for mitopark; optional with --wildtype (omit to "
+        "process every {date}_{id} mouse in the cohort).",
     )
     parser.add_argument(
         "--cohort-root",
         type=Path,
         default=Path(r"Y:\3darena_behavior\mitopark_042025"),
-        help="Root of the mitopark_042025 cohort (default: Y:\\3darena_behavior\\mitopark_042025).",
+        help="Root of the cohort (default: Y:\\3darena_behavior\\mitopark_042025). "
+        "For wildtype, point this at e.g. Y:\\3darena_behavior\\wildtype_062425.",
+    )
+    parser.add_argument(
+        "--wildtype",
+        action="store_true",
+        help="Use the wildtype cohort layout: iterate {date}_{id} mouse folders and "
+        "pull the --arena recording from each. Ignores Video_Clip_Example and other "
+        "non-mouse folders.",
     )
     parser.add_argument(
         "--out",
         type=Path,
         default=Path("./collected"),
-        help="Parent output directory (a <mouse> subfolder is created inside).",
+        help="Parent output directory (a per-mouse/cohort subfolder is created inside).",
     )
-    parser.add_argument("--week-min", type=int, default=8)
-    parser.add_argument("--week-max", type=int, default=24)
+    parser.add_argument("--week-min", type=int, default=8, help="Mitopark only.")
+    parser.add_argument("--week-max", type=int, default=24, help="Mitopark only.")
     parser.add_argument(
         "--arena",
-        choices=("high", "open"),
-        default="high",
-        help="Which arena recording to pull from each week / L-DOPA folder: "
-        "'high' (high-tier 'arenah'; default) or 'open' (open field 'open_arena').",
+        choices=("high", "open", "high_tier", "mid_tier", "low_tier", "restricted"),
+        default=None,
+        help="Which arena recording to pull. Mitopark: 'high' (default) or 'open'. "
+        "Wildtype: 'high_tier' (default), 'mid_tier', 'low_tier', 'open', "
+        "'restricted'.",
     )
     parser.add_argument(
         "--dry-run",
@@ -473,30 +529,50 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    mouse_dir = (args.cohort_root / args.mouse).resolve()
-    if not mouse_dir.is_dir():
-        raise FileNotFoundError(f"Mouse directory not found: {mouse_dir}")
+    cohort_root = args.cohort_root.resolve()
+    arena = args.arena or ("high_tier" if args.wildtype else "high")
 
-    out_root = (args.out / args.mouse).resolve()
-    print(f"Source: {mouse_dir}")
-    print(f"Arena : {args.arena}")
+    if args.wildtype:
+        if args.mouse:
+            mouse_dirs = [(cohort_root / args.mouse).resolve()]
+            if not mouse_dirs[0].is_dir():
+                raise FileNotFoundError(f"Mouse directory not found: {mouse_dirs[0]}")
+            out_name, source_desc = args.mouse, mouse_dirs[0]
+        else:
+            mouse_dirs = [
+                child
+                for child in sorted(cohort_root.iterdir())
+                if child.is_dir()
+                and _MOUSE_DIR.match(child.name)
+                and not _is_excluded(Path(child.name))
+            ]
+            out_name, source_desc = cohort_root.name, cohort_root
+        sets = discover_sets_wildtype(mouse_dirs, arena)
+    else:
+        if not args.mouse:
+            parser.error("--mouse is required unless --wildtype is set")
+        mouse_dir = (cohort_root / args.mouse).resolve()
+        if not mouse_dir.is_dir():
+            raise FileNotFoundError(f"Mouse directory not found: {mouse_dir}")
+        sets = discover_sets(mouse_dir, args.week_min, args.week_max, arena)
+        out_name, source_desc = args.mouse, mouse_dir
+
+    out_root = (args.out / out_name).resolve()
+    print(f"Source: {source_desc}")
+    print(f"Mode  : {'wildtype' if args.wildtype else 'mitopark'}  |  arena: {arena}")
     print(f"Output: {out_root}{'  (dry run)' if args.dry_run else ''}")
-    if args.arena == "open":
-        print(
-            "Note: open-arena weeks use the same week<N> output names as high-tier; "
-            "use a separate --out to avoid mixing the two.",
-            file=sys.stderr,
-        )
+    print(
+        "Note: each arena type reuses the same group output names; use a separate "
+        "--out per arena to avoid mixing.",
+        file=sys.stderr,
+    )
     print()
 
     manifest = collect(
-        mouse_dir=mouse_dir,
+        sets=sets,
         out_root=out_root,
-        week_min=args.week_min,
-        week_max=args.week_max,
         dry_run=args.dry_run,
         overwrite=args.overwrite,
-        arena=args.arena,
         convert_harp=args.convert_harp,
         keep_bin=args.keep_bin,
     )
