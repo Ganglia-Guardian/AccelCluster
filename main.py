@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 SRC_DIR = PROJECT_ROOT / "src"
@@ -61,6 +62,23 @@ def _ensure_output_dirs(base: Path) -> dict[str, Path]:
         path.mkdir(parents=True, exist_ok=True)
     return outputs
 
+def _preprocess_csvs(imu_dir_generator: Path):
+    for path, raw_df in imu_dir_generator:
+        dataset_id = path.stem
+
+        processed_df = (
+            raw_df.pipe(filterCSV)
+            .pipe(packToDf)
+            .pipe(timestampConversion)
+            .pipe(getFeatureVector)
+        )
+        # processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
+        thresholds = createThresholds(processed_df)
+        partitions = partitionFullDf(processed_df)
+        
+        for p in partitions:
+            yield binPartitions(p, thresholds)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the AccelCluster pipeline.")
@@ -113,23 +131,11 @@ def main() -> None:
             raise FileNotFoundError(f"IMU file did not parse as a valid dataset: {csv_path}") from exc
     else:
         imu_iter = importCSVsWithPaths(args.imu_dir)
-        try:
-            csv_path, raw_df = next(imu_iter)
-        except StopIteration as exc:
+        digitized_partitions = list(_preprocess_csvs(imu_iter))
+        if not digitized_partitions:
             raise FileNotFoundError(f"No CSV files found in {args.imu_dir}") from exc
-
-    dataset_id = csv_path.stem
-
-    processed_df = (
-        raw_df.pipe(filterCSV)
-        .pipe(packToDf)
-        .pipe(timestampConversion)
-        .pipe(getFeatureVector)
-    )
-    # processed_df = processed_df[processed_df["Timestamp"] < 1800].pipe(getFeatureVector)
-    thresholds = createThresholds(processed_df)
-    partitions = partitionFullDf(processed_df)
-    digitized_partitions = [binPartitions(p, thresholds) for p in partitions]
+        
+    dataset_id = args.imu_file.stem if args.imu_file is not None else args.imu_dir.stem
 
     if args.similarity_matrix is not None:
         similarity_path = args.similarity_matrix.resolve()
