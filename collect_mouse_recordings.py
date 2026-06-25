@@ -727,6 +727,21 @@ def main() -> None:
         help="Keep recording subfolders and unpartitioned originals instead of "
         "collapsing each group to the 4 final files (both flows).",
     )
+    parser.add_argument(
+        "--stitch",
+        action="store_true",
+        help="After collecting, concatenate the per-week groups into one file of "
+        "each kind (gh.avi, gh_trackcrop.avi, gh_timestamps.csv, harp_motion.csv) "
+        "ordered ascending by week, leaving <out> as just the 4 stitched files plus "
+        "a manifest of the stitch order/labels. Needs finalized groups: source mode "
+        "(default) or --copy-data --partition.",
+    )
+    parser.add_argument(
+        "--keep-groups",
+        action="store_true",
+        help="With --stitch, keep the per-week group folders instead of removing "
+        "them after stitching.",
+    )
     args = parser.parse_args()
 
     cohort_root = args.cohort_root.resolve()
@@ -823,6 +838,23 @@ def main() -> None:
 
         print(f"\nPartitioning {out_root} to {args.partition_hours} h ...")
         partition(out_root, args.partition_hours, keep_intermediate=args.keep_intermediate)
+
+    # Final step: collapse the per-week groups into one stitched file of each kind
+    # (ascending by week), leaving <out> as the 4 stitched files plus the manifest.
+    if args.stitch and not args.dry_run:
+        if args.keep_intermediate:
+            print(
+                "Note: --stitch needs finalized 4-file groups; --keep-intermediate "
+                "leaves recording subfolders, so some groups may be skipped.",
+                file=sys.stderr,
+            )
+        _src = Path(__file__).resolve().parent / "src"
+        if str(_src) not in sys.path:
+            sys.path.insert(0, str(_src))
+        from stitch import stitch_all  # noqa: E402
+
+        print(f"\nStitching groups in {out_root} into one file per kind ...")
+        stitch_all(out_root, keep_groups=args.keep_groups)
 
 
 if __name__ == "__main__":

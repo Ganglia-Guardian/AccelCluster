@@ -90,6 +90,11 @@ OPTIONAL EXTRAS (only if you need them)
     --keep-bin                    keep the .bin next to the converted CSV
     --keep-intermediate           DON'T collapse to 4 files; keep recording
                                   subfolders + originals (both flows)
+    --stitch                      after collecting, concatenate the per-week
+                                  groups into ONE file of each kind, ordered
+                                  ascending by week (see STITCH below)
+    --keep-groups                 with --stitch, keep the per-week group folders
+                                  instead of deleting them after stitching
     --overwrite                   re-pull/re-copy outputs that already exist
                                   (source mode: rebuild an already-finalized group)
     --week-min 8 --week-max 24    change the week range (these are the defaults)
@@ -149,3 +154,42 @@ So the final local layout is:
         LDOPA_week24_hightier_saline/  (4 files)
         LDOPA_week24_hightier_ldopa/   (4 files)
         manifest.csv
+
+
+STITCH INTO ONE FILE PER KIND (--stitch)
+----------------------------------------
+The layout above has one finalized group per week. Add --stitch to take the
+LAST step: concatenate the same kind across EVERY group into a single file --
+all the gh.avi into one gh.avi, all trackcrop into one, all timestamps into one,
+all IMU (harp_motion.csv) into one -- in ASCENDING-BY-WEEK order. The week-24
+L-DOPA challenges fall right after plain week24 (saline before ldopa).
+
+    uv run collect_mouse_recordings.py --mouse 042025_2mp --out H:\collected --stitch
+
+The per-week group folders are removed afterward (use --keep-groups to keep
+them), so <out>/<mouse>/ collapses to just the 4 stitched files plus a manifest:
+
+    <out>/<mouse>/
+        gh.avi
+        gh_trackcrop.avi
+        gh_timestamps.csv
+        harp_motion.csv
+        manifest.csv
+
+Here manifest.csv describes the STITCH (it replaces the per-recording manifest):
+one row per segment in concatenation order, with its order number, label
+(week8, LDOPA_week24_hightier_saline, ...), week, video length (gh_seconds,
+trackcrop_seconds), and CSV row counts (timestamps_rows, imu_rows). Those counts
+give the boundaries inside each stitched file -- cumulative-sum them to find
+where each week starts and ends.
+
+--stitch needs the finalized 4-file groups, so it works in source mode (the
+default) or with --copy-data --partition. It does nothing under --dry-run, and
+if you also pass --keep-intermediate some groups may not be finalized (and so
+get skipped) -- the script warns when that happens.
+
+You can also stitch an ALREADY-collected folder after the fact, without
+re-collecting, by running the stitch step directly on it:
+
+    uv run src\stitch.py --path H:\collected\042025_2mp
+    uv run src\stitch.py --path H:\collected\042025_2mp --dry-run   (preview order)
