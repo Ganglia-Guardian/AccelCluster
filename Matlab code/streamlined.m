@@ -20,7 +20,11 @@ addpath(genpath(strcat(origin,'\Matlab code\Utilities\Online')))
 addpath(genpath(strcat(origin,'\Matlab code\Utilities\Offline\Clustering Utilities')))
 
 stitched_oac = strcat(parentFolder,'\stitched.py'); % no need to change path unless moved outside main pipeline folder
+<<<<<<< HEAD
+python_env = 'C:\ProgramData\anaconda3\envs\Accel\python.exe'; % still needs to be changed
+=======
 python_env = 'C:\Users\gangliagurdian\.conda\envs\accel_clean\python.exe'; % still needs to be changed
+>>>>>>> f1b7779c0e6ad92c63d3158ea0798f62557ec4db
 
 arena = 0;
 method = 0;
