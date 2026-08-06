@@ -23,6 +23,7 @@ HARP_CSV = Path("Combined_Results") / "combined_harp_motion_data.csv"
 SOURCE_FILES = {
     "full": "gh.avi",
     "trackcrop": "gh_trackcrop.avi",
+    "blackfly": "bf.avi"
 }
 
 
@@ -44,12 +45,26 @@ def harp_csv(root: Path) -> Path:
     return path
 
 
+# def video_for(root: Path, folder: str, source: str) -> Path:
+#     name = SOURCE_FILES[source]
+#     path = root / folder / name
+#     if not path.exists():
+#         raise FileNotFoundError(f"No {name} for {folder} (looked in {path.parent})")
+#     return path
+# --- Changed by Hadent 8/6/26 to glob for base
 def video_for(root: Path, folder: str, source: str) -> Path:
     name = SOURCE_FILES[source]
-    path = root / folder / name
-    if not path.exists():
-        raise FileNotFoundError(f"No {name} for {folder} (looked in {path.parent})")
-    return path
+    base = Path(name).stem  # "camera" from "camera.mp4"
+
+    matches = list((root / folder).glob(f"{base}*"))
+
+    if not matches:
+        raise FileNotFoundError(
+            f"No file starting with '{base}' for {folder} "
+            f"(looked in {root / folder})"
+        )
+
+    return matches[0]  # or choose however you want
 
 
 def parse_int_list(spec: str | None) -> set[int] | None:

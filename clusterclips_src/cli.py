@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Collection root, e.g. D:\\collected_half\\042025_3mp")
     p.add_argument("--out", type=Path, default=None,
                    help="Output directory [default: <data-root>/ClusterVideos]")
-    p.add_argument("--source", choices=["full", "trackcrop", "both"], default="trackcrop",
+    p.add_argument("--source", choices=["full", "trackcrop", "both", "blackfly"], default="trackcrop",
                    help="Which video to cut. trackcrop is ~52x smaller; start there.")
 
     p.add_argument("--fps", type=float, default=30.0,
@@ -41,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p.add_argument("--cluster-csv", type=Path, default=None,
                    help="Override path to Cluster_detail_results.csv")
+    p.add_argument("--cluster-col", type=str, default="ClusterIdx",
+                   help="Column name of the cluster-csv")
+    p.add_argument("--keypoint-moseq", action="store_true",
+                   help="Running using keypoint moseq data. (this may require override of source, cluster-csv, cluster-col; as well as inclusion of bf.csv's in each folder)")
+    
     p.add_argument("--harp-csv", type=Path, default=None,
                    help="Override path to combined_harp_motion_data.csv")
 
@@ -65,8 +70,19 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cluster_csv = args.cluster_csv or paths.cluster_csv(root)
-    harp_csv = args.harp_csv or paths.harp_csv(root)
     out_dir = args.out or root / "ClusterVideos"
+    cluster_col = args.cluster_col
+    keypoint_moseq = args.keypoint_moseq
+
+    folders_column, all_timestamps, folder_to_ts = (None, None, None)
+    if keypoint_moseq:
+        harp_csv = None
+        args.source = "blackfly"
+
+        folders_column, all_timestamps, folder_to_ts = framemap.extract_timestamp(root)
+    else: 
+        
+        harp_csv = args.harp_csv or paths.harp_csv(root)
 
     clusters = paths.parse_int_list(args.clusters)
     folders = paths.parse_str_list(args.folders)
@@ -74,8 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"cluster bins : {cluster_csv}")
     print(f"camera pulses: {harp_csv}")
 
-    bins = framemap.load_bins(cluster_csv)
-    pulses = framemap.load_pulses(harp_csv)
+    bins = framemap.load_bins(cluster_csv, cluster_col, folders_column, all_timestamps)
+    pulses = folder_to_ts or framemap.load_pulses(harp_csv)
 
     # Reproduce the pipeline's own concatenation order (stitched.py chains each folder's
     # synthetic clock onto the previous one), so cluster videos run weeks in the same
@@ -109,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             clusters=clusters,
             folders=set(order),
             frame_counts=frame_counts,
+            cluster_col=cluster_col
         )
 
         print(f"source fps {src_fps:g}, {stats['nominal_frames_per_bin']} frames per 0.3 s bin\n")

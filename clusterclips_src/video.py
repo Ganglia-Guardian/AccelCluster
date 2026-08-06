@@ -55,6 +55,31 @@ class AvReader:
         self._container.close()
 
 
+# class AvWriter:
+#     def __init__(self, path: Path, width: int, height: int, fps: float, crf: int, preset: str):
+#         import av
+
+#         path.parent.mkdir(parents=True, exist_ok=True)
+#         self._container = av.open(str(path), mode="w")
+#         self._stream = self._container.add_stream("libx264", rate=Fraction(fps).limit_denominator(1000))
+#         self._stream.width = width
+#         self._stream.height = height
+#         self._stream.pix_fmt = "yuv420p"
+#         self._stream.options = {"crf": str(crf), "preset": preset}
+#         self.n_written = 0
+
+#     def write(self, frame) -> None:
+#         # Let the encoder assign presentation timestamps: source frames arrive with the
+#         # input's pts, but each cluster stream is a different, gap-free timeline.
+#         frame.pts = None
+#         for packet in self._stream.encode(frame):
+#             self._container.mux(packet)
+#         self.n_written += 1
+
+#     def close(self) -> None:
+#         for packet in self._stream.encode():
+#             self._container.mux(packet)
+#         self._container.close()
 class AvWriter:
     def __init__(self, path: Path, width: int, height: int, fps: float, crf: int, preset: str):
         import av
@@ -66,21 +91,22 @@ class AvWriter:
         self._stream.height = height
         self._stream.pix_fmt = "yuv420p"
         self._stream.options = {"crf": str(crf), "preset": preset}
+        # Explicit encode-side time_base, independent of whatever the source frames carry.
+        self._stream.codec_context.time_base = Fraction(1, 1) / Fraction(fps).limit_denominator(1000)
         self.n_written = 0
 
     def write(self, frame) -> None:
-        # Let the encoder assign presentation timestamps: source frames arrive with the
-        # input's pts, but each cluster stream is a different, gap-free timeline.
-        frame.pts = None
+        # Ignore whatever pts/time_base the frame inherited from the (unreliable) source
+        # container. Each cluster stream is its own gap-free timeline, so just count frames.
+        frame.pts = self.n_written
+        frame.time_base = self._stream.codec_context.time_base
         for packet in self._stream.encode(frame):
             self._container.mux(packet)
         self.n_written += 1
-
     def close(self) -> None:
         for packet in self._stream.encode():
             self._container.mux(packet)
         self._container.close()
-
 
 # --------------------------------------------------------------------------- OpenCV
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from pathlib import Path
 
 PULSE_REGISTER = 37
 FOLDER_COLUMN = "13"
@@ -58,10 +59,87 @@ def load_pulses(harp_csv) -> dict[str, np.ndarray]:
         out[str(folder)] = np.sort(group["Timestamp"].to_numpy(dtype=float))
     return out
 
+def extract_timestamp(root_path, csv_pattern="blackfly*.csv") -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """
+    Goes through each subfolder of root_path.
 
-def load_bins(cluster_csv) -> pd.DataFrame:
+    If a folder contains a CSV matching csv_pattern:
+        - Reads it with header=None.
+        - Uses the first column as timestamps.
+        - Takes every 4th timestamp.
+        - For every folder after the first, shifts timestamps so they occur
+          immediately after the previous folder's timestamps.
+
+    Returns
+    -------
+    all_timestamps : np.ndarray
+        Concatenated timestamps from every folder.
+
+    folder_to_ts : dict[str, np.ndarray]
+        Mapping from folder name to its shifted timestamps.
+    """
+
+    root = Path(root_path)
+
+    folder_to_ts = {}
+    all_ts = []
+    folder_names = []
+
+    previous_end = None
+
+    # Iterate through subfolders in alphabetical order
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+
+        matches = sorted(folder.glob(csv_pattern))
+        if not matches:
+            continue
+
+        csv_file = matches[0]
+
+        df = pd.read_csv(csv_file, header=None)
+
+        if df.shape[1] < 1:
+            continue
+
+        timestamps = df.iloc[:, 0].to_numpy()[::4]
+
+        if len(timestamps) == 0:
+            continue
+
+        # Shift timestamps after the first folder
+        if previous_end is not None:
+            if len(timestamps) > 1:
+                dt = timestamps[1] - timestamps[0]
+            else:
+                dt = 0
+
+            shift = previous_end + dt - timestamps[0]
+            timestamps = timestamps + shift
+
+        folder_to_ts[folder.name] = timestamps
+        all_ts.append(timestamps)
+
+        folder_names.extend([folder.name] * len(timestamps))
+
+        previous_end = timestamps[-1]
+
+    if all_ts:
+        all_timestamps = np.concatenate(all_ts)
+    else:
+        all_timestamps = np.array([])
+
+    folder_names = np.array(folder_names, dtype=object)
+    return folder_names, all_timestamps, folder_to_ts
+
+def load_bins(cluster_csv, cluster_col, folders_column, all_timestamps) -> pd.DataFrame:
     df = pd.read_csv(cluster_csv)
-    missing = {"ClusterIdx", "Timestamp", "Folder_Name"} - set(df.columns)
+
+    if all_timestamps is not None:
+        df["Timestamp"] = all_timestamps[:df.shape[0]]
+    if folders_column is not None:
+        df["Folder_Name"] = folders_column[:df.shape[0]]
+
+    missing = {cluster_col, "Timestamp", "Folder_Name"} - set(df.columns)
     if missing:
         raise ValueError(f"{cluster_csv} is missing column(s): {sorted(missing)}")
     df["Folder_Name"] = df["Folder_Name"].astype(str)
@@ -76,6 +154,7 @@ def build_segments(
     clusters: set[int] | None = None,
     folders: set[str] | None = None,
     frame_counts: dict[str, int] | None = None,
+    cluster_col: str = None
 ) -> tuple[list[Segment], dict]:
     """Convert cluster bins into per-folder source frame ranges.
 
@@ -104,7 +183,7 @@ def build_segments(
 
         group = group.sort_values("Timestamp")
         t = group["Timestamp"].to_numpy(dtype=float)
-        cluster_ids = group["ClusterIdx"].to_numpy(dtype=int)
+        cluster_ids = group[cluster_col].to_numpy(dtype=int)
 
         # Pulse k (0-based) is source frame k. Count pulses at-or-before the bin start.
         start = np.searchsorted(pulse_ts, t, side="right") - 1
