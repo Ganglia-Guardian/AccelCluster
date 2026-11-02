@@ -1,0 +1,157 @@
+"""Motion cleaning, signal processing, features and window histograms.
+
+Ports (in order): stitched.py ``add_na_rows`` + ``clean_trunc_motion_data`` → MATLAB
+``processData`` → ``findFeatures*`` → ``runBuildMatrix`` (option 2, constant windows).
+Deviations from MATLAB are selected by ``ProcessingOptions`` and documented in docs/DEVIATIONS.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from scipy import signal
+
+FS = 200.0
+WIN = 60  # samples per window (VPAPPAxes.m winVectors)
+COUNTER_MOD = 128
+MAX_LOSS_PCT = 10.0  # clean_trunc_motion_data percentage_cutoff
+
+# hardHistNew.mat inner edges (outer -inf/inf implied). Feature 4 edges are in log space.
+HARD_EDGES: tuple[np.ndarray, ...] = (  # exact values from hardHistNew.mat (MATLAB linspace rounding)
+    np.array([-1.0, -0.7777777777777778, -0.5555555555555556, -0.33333333333333337, -0.11111111111111116,
+              0.11111111111111116, 0.33333333333333326, 0.5555555555555556, 0.7777777777777777, 1.0]),
+    np.array([-1.5, -1.2222222222222223, -0.9444444444444444, -0.6666666666666666, -0.38888888888888884,
+              -0.11111111111111116, 0.16666666666666674, 0.4444444444444444, 0.7222222222222223, 1.0]),
+    np.array([-100.0, -50.0, 0.0, 50.0, 100.0]),
+    np.array([-3.0]),
+)  # equality with the .mat is asserted in tests/test_features.py
+LOG_FEATURE = (False, False, False, True)
+
+
+@dataclass(frozen=True)
+class ProcessingOptions:
+    acc_range_g: float = 4.0
+    gyr_range_dps: float = 1000.0
+    highpass: Literal["filtfilt", "legacy_manual"] = "filtfilt"  # DEV-006
+    medfilt: Literal["zeropad", "legacy_shrink"] = "zeropad"  # DEV-006
+    arena: Literal["3d", "of_sb"] = "3d"
+    connection: Literal["wireless", "wired"] = "wireless"
+
+
+@dataclass
+class CleanMotion:
+    t: np.ndarray  # (n,) seconds, kept samples only
+    raw: np.ndarray  # (n, 9) acc xyz, gyr xyz, mag xyz (interpolated, rounded)
+    window_start: np.ndarray  # (n_windows,) index into t of each kept window's first sample
+    dropped_window_t: np.ndarray  # (n_dropped,) start times of windows dropped for loss
+    n_inserted: int  # samples inserted for counter gaps
+
+
+def clean_motion(t: np.ndarray, values: np.ndarray, win: int = WIN, max_loss_pct: float = MAX_LOSS_PCT) -> CleanMotion:
+    """Insert NaN samples at counter gaps, drop windows with > max_loss_pct missing, interpolate.
+
+    ``values``: (n, 10) int columns acc3, gyr3, mag3, counter (decoded register 34).
+    """
+    counter = values[:, 9].astype(np.int64)
+    gaps = (counter[1:] - counter[:-1]) % COUNTER_MOD
+    missing = np.where(gaps > 1, gaps - 1, 0)
+    n_out = len(t) + int(missing.sum())
+    pos = np.arange(len(t)) + np.concatenate([[0], np.cumsum(missing)])
+    full_t = np.empty(n_out)
+    full_v = np.full((n_out, 9), np.nan)
+    real = np.zeros(n_out, dtype=bool)
+    full_t[pos] = t
+    full_v[pos] = values[:, :9]
+    real[pos] = True
+    for i in np.flatnonzero(missing):
+        k = missing[i] + 1
+        step = (t[i + 1] - t[i]) / k
+        full_t[pos[i] + 1 : pos[i + 1]] = t[i] + step * np.arange(1, k)
+
+    n_win = n_out // win
+    loss_pct = 100.0 * (1.0 - real[: n_win * win].reshape(n_win, win).sum(axis=1) / win)
+    keep_win = loss_pct <= max_loss_pct
+    keep = np.repeat(keep_win, win)
+    kt = full_t[: n_win * win][keep]
+    kv = full_v[: n_win * win][keep]
+    # pandas interpolate(method='linear') on row index, forward only; then round
+    idx = np.arange(len(kv))
+    for c in range(9):
+        col = kv[:, c]
+        ok = ~np.isnan(col)
+        if ok.any() and not ok.all():
+            first = np.flatnonzero(ok)[0]
+            fill = ~ok & (idx > first)
+            col[fill] = np.interp(idx[fill], idx[ok], col[ok])
+    kv = np.round(kv)
+    starts = np.arange(int(keep_win.sum())) * win
+    dropped_t = full_t[: n_win * win].reshape(n_win, win)[~keep_win, 0]
+    return CleanMotion(kt, kv, starts, dropped_t, int(missing.sum()))
+
+
+def _medfilt(x: np.ndarray, mode: str, k: int = 7) -> np.ndarray:
+    if mode == "zeropad":  # MATLAB medfilt1 default ('zeropad'), identical to scipy.signal.medfilt
+        return signal.medfilt(x, k)
+    half = k // 2  # processData.m myMedFilt1: window shrinks at the edges
+    pad = np.pad(x, half, constant_values=np.nan)
+    win = np.lib.stride_tricks.sliding_window_view(pad, k)
+    return np.nanmedian(win, axis=1)
+
+
+def _highpass(x: np.ndarray, mode: str, fc: float = 0.5, fs: float = FS) -> np.ndarray:
+    if mode == "filtfilt":  # original processData.m (2025-09): butter(1, fc/(fs/2), 'high') + filtfilt
+        b, a = signal.butter(1, fc / (fs / 2), "high")
+        return signal.filtfilt(b, a, x, padtype="odd", padlen=3 * (max(len(a), len(b)) - 1))
+    # processData.m since 2026-03-28: butter_highpass_manual (sign error on the feedback term)
+    k = np.tan(np.pi * fc / fs)
+    norm = 1.0 / (1.0 + k)
+    b0, b1, a1 = norm, -norm, (1.0 - k) * norm
+    y = np.zeros_like(x, dtype=np.float64)  # MATLAB loop starts at n=2 with y(1)=0
+    y[1:] = signal.lfilter([b0, b1], [1.0, a1], x[1:], zi=[b1 * x[0]])[0]
+    return y
+
+
+def features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
+    """processData + findFeatures*. Returns (n, 4) feature matrix (feature 4 is log)."""
+    acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
+    gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
+    x = _medfilt(acc[:, 0], opt.medfilt)
+    y = _medfilt(-acc[:, 1], opt.medfilt)
+    z = _medfilt(acc[:, 2], opt.medfilt)
+    gx, gy, gz = (_medfilt(gyr[:, i], opt.medfilt) for i in range(3))
+    xb, yb, zb = (_highpass(v, opt.highpass) for v in (x, y, z))
+    x_ga, y_ga = x - xb, y - yb
+    with np.errstate(divide="ignore"):
+        log_tot_ba = np.log(np.sqrt(xb**2 + yb**2 + zb**2))
+    if opt.arena == "3d" and opt.connection == "wireless":
+        cols = (-x_ga, -z, -gz, log_tot_ba)  # findFeaturesWireless3DArena
+    elif opt.arena == "3d" and opt.connection == "wired":
+        cols = (y_ga, z, gz, log_tot_ba)  # findFeaturesWired3DArena
+    elif opt.connection == "wireless":
+        cols = (-x_ga, -z, -gz, log_tot_ba)  # findFeaturesWirelessTJT
+    else:
+        cols = (x_ga, y, gy, log_tot_ba)  # findFeaturesWiredTJT
+    return np.column_stack(cols)
+
+
+def window_histograms(feat: np.ndarray, window_start: np.ndarray, win: int = WIN) -> np.ndarray:
+    """runBuildMatrix option 2 with hardcoded thresholds: (n_windows, 30) normalised histograms."""
+    idx = window_start[:, None] + np.arange(win)
+    blocks = []
+    for j, edges in enumerate(HARD_EDGES):
+        v = feat[idx, j]
+        if LOG_FEATURE[j]:
+            v = np.exp(v)
+            edges = np.exp(edges)
+        nb = len(edges) + 1
+        b = np.searchsorted(edges, v, side="right")  # histc: edges(k) <= v < edges(k+1)
+        b = np.where(np.isnan(v), nb, b)  # histc ignores NaN
+        counts = np.zeros((len(window_start), nb + 1))
+        np.add.at(counts, (np.repeat(np.arange(len(window_start)), win), b.ravel()), 1)
+        blocks.append(counts[:, :nb] / win)
+    return np.hstack(blocks)
+
+
+BIN_COUNTS = tuple(len(e) + 1 for e in HARD_EDGES)  # (11, 11, 6, 2)

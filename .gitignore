@@ -8,3 +8,7 @@ __pycache__/
 # still need these
 !"Matlab code/Utilities/Offline/Clustering Utilities/hardHistNew.mat"
 !"Matlab code/Utilities/Offline/Clustering Utilities/MyColormaps.mat"
+
+# compiled Octave MEX (built by scripts/parity_octave.py)
+reference/octave/*.mex
+reference/octave/*.o

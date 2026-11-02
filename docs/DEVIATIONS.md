@@ -21,8 +21,10 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Python:** identical formula, written as a weighted L1 distance on per-feature cumulative sums.
 - **Why:** same numbers, far faster, and it allows exact nearest-exemplar search.
 - **Evidence:** 1-D Wasserstein-1 = ∫|F−G| (SciPy `wasserstein_distance` docs; arXiv:2106.02051).
-  Reading `emd.c` shows it computes Σ|cumsum(r−s)|/(bins−1) per feature, averaged. Numerical equality vs Octave+MEX: pending (V2).
-- **Status:** PROPOSED (not a statistical change)
+  Reading `emd.c` shows it computes Σ|cumsum(r−s)|/(bins−1) per feature, averaged. `tests/test_features.py` checks
+  it against a literal transcription of emd.c (≤1e-12). V2: Python similarity on Octave's histograms equals
+  Octave+MEX `Dsim` to 1.1e-16.
+- **Status:** ADOPTED (not a statistical change)
 
 ## DEV-003 — Sampled affinity propagation + nearest-exemplar assignment (CLARA-style)
 - **MATLAB:** AP on the full N×N similarity matrix (N = all windows).
@@ -52,3 +54,52 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Measured:** `gh_timestamps` consecutive diffs average 3.333e7 at 30 fps → units are **ns**; dividing by 1e9 is correct.
   (`1hr_7min_2`: 120,606 rows, mean Δ = 33,331,700.)
 - **Status:** REJECTED — no deviation.
+
+## DEV-006 — High-pass and median filter: restore the original toolbox behaviour
+- **MATLAB now (since 2026-03-28, commit e27a98e):** `processData.m` replaced `butter`+`filtfilt` and `medfilt1`
+  with hand-written `butter_highpass_manual` (forward-only) and `myMedFilt1` (window shrinks at edges).
+- **Python default:** `butter(1, 0.5/(fs/2), 'high')` + `filtfilt` (MATLAB edge padding, padlen 3), `medfilt1`
+  zero-padding — i.e. `processData.m` as of commit 7be6f21 (2025-09-17). `--highpass legacy_manual
+  --medfilt legacy_shrink` reproduces the current code exactly.
+- **Why:** the manual filter has a sign error on the feedback coefficient (`- a1*y(n-1)` with `a1 = +(1-K)/(1+K)`;
+  toolbox `butter` gives `a = [1, -0.9844]`). Its pole sits at z = -0.984 instead of +0.984, so it is a
+  near-Nyquist amplifier, not a 0.5 Hz high-pass. `x_BA`/`totAccelBA` therefore measure amplified sensor noise,
+  which corrupts feature 1 (`x_GA = x - x_BA`) and feature 4 (`log totAccelBA`).
+- **Evidence (measured, Octave 8.4 + signal pkg, `reference/octave/highpass_gain.m`, steady-state sine gain):**
+
+  | f (Hz) | manual (current) | filter(b,a) | filtfilt(b,a) (orig 2025) |
+  |---|---|---|---|
+  | 0.05 | 0.0008 | 0.0995 | 0.0099 |
+  | 0.5 (cutoff) | 0.0079 | 0.7072 | 0.5002 |
+  | 10 | 0.1584 | 0.9988 | 0.9984 |
+  | 50 | 0.9998 | 1.0000 | 1.0191 |
+  | 99 | **56.94** | 1.0000 | 1.0002 |
+
+  Parity: Python with `legacy_*` options reproduces the current MATLAB features to ≤ 6e-14 and identical window
+  histograms; with defaults it reproduces the 2025 toolbox version exactly (V2, `scripts/parity_octave.py`).
+- **Impact:** any lab results computed with the current repo code since 2026-03-28 used corrupted features 1 and 4.
+  The lab should be told.
+- **Status:** ADOPTED (default = original toolbox behaviour)
+
+## DEV-007 — Affinity propagation sees the full similarity matrix (not only the lower triangle)
+- **MATLAB:** `runDistanceSim(..., degen=100)` adds 1e4 to the upper triangle *including the diagonal*, then drops
+  every entry > 100 before `apclusterSparse`. Only pairs (i, j) with j < i survive, so point i can only choose an
+  exemplar with a smaller index. The comment ("removes upper triangle which is redundant") assumes symmetry, but AP's
+  responsibility/availability messages are directed: r(i,k) and r(k,i) are different quantities.
+- **Python default:** full symmetric similarity (standard Frey & Dueck 2007 AP). `matlab_lower_triangle=True`
+  reproduces MATLAB (ARI 1.0 vs Octave on identical input).
+- **Why:** the lower-triangle restriction makes results depend on window order (time) and biases exemplars
+  toward early windows. Effect size to be measured (E2: ARI and K, lower-triangle vs full, on mini5).
+- **Status:** PROPOSED (needs E2)
+
+## DEV-008 — Per-part processing on the real Harp clock
+- **MATLAB/stitched.py:** concatenates all folders. Later folders get synthetic timestamps
+  (`continue_timestamps`: start + i·median Δ over *all registers' rows*). Filters run across folder boundaries.
+  The "multiple of 60" truncation counts rows of all registers, not motion samples, so windows can straddle folders.
+- **Python:** each part is cleaned, filtered and windowed on its own, with real Harp timestamps. Windows never cross
+  parts, and the trailing < 60 samples of each part are dropped.
+- **Why:** the comment on the truncation states the intent ("each cluster never overlaps between two different runs").
+  Real timestamps make frame mapping exact.
+- **Evidence:** from reading the code (`stitched.py` `process_harp_motion_files`, `continue_timestamps`). Within
+  one part, Python and stitched.py cleaning are identical (V2: same samples, same values, Δt = 0).
+- **Status:** ADOPTED
