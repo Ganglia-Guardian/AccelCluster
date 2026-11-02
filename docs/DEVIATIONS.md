@@ -86,6 +86,12 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 
   Parity: Python with `legacy_*` options reproduces the current MATLAB features to ≤ 6e-14 and identical window
   histograms; with defaults it reproduces the 2025 toolbox version exactly (V2, `scripts/parity_octave.py`).
+- **Impact on real data (mini5, 7 parts, `scripts/filter_impact.py`):** the raw acceleration has 0.04–1.1% of its power
+  above 50 Hz. The buggy filter's x_BA has 98–99% of its power there (correct filter: 0.4–3%). Correlation between the
+  two x_BA signals is 0.006–0.019, i.e. unrelated. RMS magnitudes are similar (0.11–0.31 g vs 0.13–0.18 g), so the output
+  looks plausible at a glance. Feature 1 correlates only 0.47–0.92 with the correct version. 99–100% of window
+  histograms change (feature 1 bins: 89–100%; feature 4 bins: 25–70%). Exact AP: same K (24), but ARI 0.394 between
+  variants vs a 0.993–0.995 seed ceiling.
 - **Impact:** any lab results computed with the current repo code since 2026-03-28 used corrupted features 1 and 4.
   The lab should be told.
 - **Status:** ADOPTED (default = original toolbox behaviour)
