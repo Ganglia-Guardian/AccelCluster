@@ -103,3 +103,35 @@ criterion. Needed: CIs on sensitivity, and a larger dev set (e.g. 30 min/part) f
 exact-reference set. (2) HMM: ~10× less memory, linear scaling, longer bouts at matched K, but unstable across seeds.
 (3) Sampled AP keeps the session information of exact AP (0.40 vs 0.36) despite ARI 0.50 against it; matching exact
 labels may be the wrong bar.
+
+### mini5, 2026-11-02 — sensitivity CIs and HMM restarts (commit c6caf2f)
+
+`ac-compare` re-scores saved runs on identical chunks: 95% CI by bootstrapping test chunks within each part
+(predictions fixed), and a paired bootstrap of the difference against a reference. Chunks within a part are
+autocorrelated and 13 runs are compared, so these intervals are optimistic.
+
+| run | session acc [95% CI] | diff vs ap_exact_p1 [95% CI] |
+|---|---|---|
+| ap_exact_p1 | 0.357 [0.271, 0.457] | — |
+| ap_exact pref×0.25 | 0.443 [0.343, 0.543] | +0.086 [−0.014, +0.200] |
+| ap_clara scaled 2000 | 0.400 [0.314, 0.500] | +0.043 [−0.029, +0.114] |
+| hmm K24 κ100 | 0.429 [0.329, 0.514] | +0.071 [−0.015, +0.171] |
+| hmm K24 κ0 | 0.457 [0.357, 0.557] | +0.100 [0.000, +0.200] |
+| all other runs | 0.357–0.400 | intervals include 0 |
+
+No run is resolvably better than the baseline on mini5, which confirms the need for a larger ranking set.
+
+HMM K=24 κ=100 with 8 EM restarts (best log-likelihood kept), n_iter 500, seeds 0/1/2:
+
+| | single init (before) | 8 restarts |
+|---|---|---|
+| seed-pair ARI | 0.52 (0 vs 1) | 0.68 (0 vs 1), 0.75 (0 vs 2), 0.68 (1 vs 2) |
+| fit s | 22–30 | 190–260 |
+| restarts hitting iteration cap | — | 0 / 24 |
+| session acc | 0.40–0.43 | 0.40 / 0.44 / 0.43 |
+
+Best log-likelihoods across seeds: −82189 / −82096 / −82352, while restarts within a seed span about 6,000. So restarts
+find comparably good optima that are different partitions: the likelihood surface has many near-equivalent solutions at
+K=24. Restarts help (0.52 → ~0.7) but don't make the HMM as reproducible as exact AP (1.00). Options to test: fewer
+states, a consensus/merge across restarts, or full covariance on fewer PCA dimensions. The 30 min/part set will tell
+whether more data makes the optimum sharper.

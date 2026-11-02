@@ -84,5 +84,5 @@ our IMU would be new and needs its own validation.
 - B-SOiD (Hsu & Yttri 2021) — https://pmc.ncbi.nlm.nih.gov/articles/PMC8408193/
 - VAME (Luxem 2022) — https://www.biorxiv.org/content/10.1101/2020.05.14.095430v2.full ; https://edspace.american.edu/openbehavior/project/vame/
 - Leos-Barajas et al. 2017 — https://arxiv.org/pdf/1602.06466
-- MitoPark timeline — https://pmc.ncbi.nlm.nih.gov/articles/PMC4405092
+- Gellhaar et al. 2015, Genes Brain Behav (chronic L-DOPA in MitoPark mice; motor-decline timeline) — https://pmc.ncbi.nlm.nih.gov/articles/PMC4405092
 - Why new methods (BMC Biology 2019) — https://link.springer.com/doi/10.1186/s12915-019-0663-3
