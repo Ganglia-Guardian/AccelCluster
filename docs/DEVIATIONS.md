@@ -10,8 +10,11 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Python:** parses the `.bin` Harp messages (checksum-verified) directly.
 - **Why:** 5 of 7 parts of mouse 021125_20 have no CSV; the converter is LabVIEW-only (not scriptable on Linux).
 - **Evidence:** register-34 count for `1h45mins` from `.bin` = 1,265,276 = row count in the LabVIEW CSV;
-  0 checksum errors across all 7 files. Full value-level comparison: pending (V1).
-- **Status:** PROPOSED
+  0 checksum errors across all 7 files. V1 (`scripts/validate_decoder.py`) on both parts with LabVIEW CSVs
+  (`open_arena_053025/1h45mins`, `/2hr 15mins`): every register's message count and every value identical
+  (3.2 M messages); timestamps identical after rounding ours to 0.1 ms — LabVIEW's CSV rounds to 0.1 ms, Harp
+  stores 32 µs resolution, so the `.bin` path is strictly more precise. Decode time ≈ 0.5 s per file (Mac M-series).
+- **Status:** ADOPTED
 
 ## DEV-002 — EMD computed as vectorised L1 on cumulative histograms
 - **MATLAB:** `emd.c` MEX called in an O(N²) double loop.
@@ -44,7 +47,8 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Why:** only 3D + wireless (2,2) and OF/SB + wired (1,1) give the intended features today.
 - **Status:** PROPOSED (needs confirmation from the lab that the intended mapping is the documented one)
 
-## DEV-005 — Fix: camera timestamp unit
-- **MATLAB:** `CamProcessJT_Adjusted_new` divides `gh_timestamps` by 1e9; the values are microseconds.
-- **Python:** treat as µs; frame↔motion pairing uses register-37 pulses (as `clusterclips` already does).
-- **Status:** PROPOSED (verify units against frame rate: consecutive diffs ≈ 33,333 → 30 fps in µs)
+## DEV-005 — (retracted) camera timestamp unit
+- **Claim was:** `CamProcessJT_Adjusted_new` wrongly divides µs timestamps by 1e9.
+- **Measured:** `gh_timestamps` consecutive diffs average 3.333e7 at 30 fps → units are **ns**; dividing by 1e9 is correct.
+  (`1hr_7min_2`: 120,606 rows, mean Δ = 33,331,700.)
+- **Status:** REJECTED — no deviation.

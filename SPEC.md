@@ -34,6 +34,9 @@ Non-goals for now: visualizations, keypoint-MoSeq, online/closed-loop code (`Uti
     Harp-Rawspeed_g*.csv, Harp-Averagespeed_g*.csv
 ```
 
+Per part, measured on `1hr_7min_2`: register-37 pulses = `gh_timestamps` rows = `gh_trackcrop` frames =
+`mouse_centroid` rows = 120,606, so **frame k ↔ pulse k ↔ centroid row k**. `gh_timestamps` col 1 is ns.
+
 Harp messages: `[type][len][addr][port][payloadType][u32 s][u16 µs/32][payload][checksum]`.
 Wear device registers (harp-tech/csv_converter `Wear.DeviceRegisters.csv`): 34 motion (10×int16:
 acc xyz, gyro xyz, mag xyz, counter mod 128), 36/37 camera pulses, 35 DI/analog, 43 temperature,
