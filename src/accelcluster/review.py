@@ -102,28 +102,34 @@ def cut_clips(video: Path, clips: list[tuple[str, int, int, int, int]]) -> None:
                     oc.mux(pkt)
 
 
-PAGE = """<!doctype html><meta charset="utf-8"><title>Cluster review</title>
-<style>body{font:14px system-ui;margin:20px;background:#fafafa}section{background:#fff;margin:0 0 24px;padding:12px;
-border:1px solid #ddd;border-radius:8px}.grid{display:flex;flex-wrap:wrap;gap:6px}video{width:220px;height:220px;
-background:#000}label{margin-right:12px}textarea{width:60%;height:2.2em}</style>
-<h1>Cluster review — %(name)s</h1>
+PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Cluster review — {{name}}</title>
+<style>body{font:15px system-ui;margin:12px;background:#fafafa}section{background:#fff;margin:0 0 18px;padding:10px;
+border:1px solid #ddd;border-radius:8px}.grid{display:flex;flex-wrap:wrap;gap:6px}video{width:160px;height:160px;
+background:#000}label{display:inline-block;margin:6px 12px 6px 0}textarea{width:100%;box-sizing:border-box}
+#out{height:8em;font:12px monospace}button{font-size:15px;padding:6px 12px}</style></head><body>
+<h1>Cluster review — {{name}}</h1>
 <p>Each block is one candidate behaviour. The orange border marks the frames that belong to it; the rest is context.
-Judge whether the bordered spans show <b>one consistent behaviour</b>. Ratings save in this browser; press
-<b>Export CSV</b> when done.</p><p>Rater: <input id=rater> <button onclick=exportCsv()>Export CSV</button></p>
-%(sections)s
+Judge whether the bordered spans show <b>one consistent behaviour</b>. Ratings are kept in this browser.
+When done, press <b>Copy ratings</b> and paste them back to Claude.</p>
+<p>Rater: <input id=rater> <button id=copy>Copy ratings</button> <span id=msg></span></p>
+<textarea id=out readonly placeholder="ratings CSV appears here"></textarea>
+{{sections}}
 <script>
-const KEY='review-%(name)s';const st=JSON.parse(localStorage.getItem(KEY)||'{}');
+const KEY='review-{{name}}';let st={};
+try{st=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
 document.querySelectorAll('section').forEach(s=>{const id=s.dataset.id;const r=st[id]||{};
  s.querySelectorAll('input[type=radio]').forEach(i=>{i.checked=(r.rating===i.value);i.onchange=()=>{
-  st[id]={...st[id],rating:i.value};localStorage.setItem(KEY,JSON.stringify(st))}});
- const t=s.querySelector('textarea');t.value=r.note||'';t.oninput=()=>{st[id]={...st[id],note:t.value};
-  localStorage.setItem(KEY,JSON.stringify(st))}});
-function exportCsv(){const rater=document.getElementById('rater').value||'anon';let csv='rater,block,rating,note\\n';
+  st[id]={...st[id],rating:i.value};save()}});
+ const t=s.querySelector('textarea');t.value=r.note||'';t.oninput=()=>{st[id]={...st[id],note:t.value};save()}});
+function csv(){const rater=document.getElementById('rater').value||'anon';let c='rater,block,rating,note\\n';
  document.querySelectorAll('section').forEach(s=>{const r=st[s.dataset.id]||{};
-  csv+=[rater,s.dataset.id,r.rating||'',JSON.stringify(r.note||'')].join(',')+'\\n'});
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
- a.download='ratings-%(name)s-'+rater+'.csv';a.click()}
-</script>"""
+  c+=[rater,s.dataset.id,r.rating||'',JSON.stringify(r.note||'')].join(',')+'\\n'});return c}
+document.getElementById('copy').onclick=async()=>{const c=csv();const o=document.getElementById('out');o.value=c;
+ const m=document.getElementById('msg');try{await navigator.clipboard.writeText(c);m.textContent='copied'}
+ catch(e){o.select();m.textContent='select the text below and copy it'}};
+</script></body></html>"""
 
 
 def build_review(out_dir: Path, labels: np.ndarray, exemplars: np.ndarray, T: np.ndarray, meta: pd.DataFrame,
@@ -164,7 +170,7 @@ def build_review(out_dir: Path, labels: np.ndarray, exemplars: np.ndarray, T: np
                             f'<p>{radios}</p><textarea placeholder="behaviour name / notes"></textarea></section>'))
     for part, clips in jobs.items():
         cut_clips(trackcrop[part], clips)
-    html = PAGE % {"name": name, "sections": "\n".join(s for _, s in sorted(sections))}
+    html = PAGE.replace("{{name}}", name).replace("{{sections}}", "\n".join(s for _, s in sorted(sections)))
     (out_dir / "index.html").write_text(html)
     (out_dir / "key.json").write_text(json.dumps(key, indent=1))
     return {"blocks": len(blocks), "clusters": len(chosen), "decoys": n_decoys,
