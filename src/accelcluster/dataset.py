@@ -1,0 +1,100 @@
+"""Method-agnostic view of one processed output directory.
+
+Every method receives a ``Dataset`` and must return labels on the **video frame grid**
+(frame k <-> camera pulse k), one int per frame, 0 = unlabelled. Evaluation runs on that grid,
+subsampled to ``GRID_FRAMES`` (0.3 s), so methods with different native time steps compare fairly.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import harp
+from .distance import cdf_transform
+from .features import BIN_COUNTS, clean_motion
+
+FPS = 30
+GRID_FRAMES = 9  # 0.3 s evaluation grid = one MATLAB window
+
+ARENA_PATTERNS = [  # recording-name pattern -> arena label
+    (r"restricted", "restricted"),
+    (r"open_arena", "open"),
+    (r"3d_arenal", "3d_low"),
+    (r"3d_arenam", "3d_mid"),
+    (r"3d_arenah", "3d_high"),
+]
+
+
+def arena_of(recording: str) -> str:
+    low = recording.lower()
+    for pat, name in ARENA_PATTERNS:
+        if re.search(pat, low):
+            return name
+    return recording
+
+
+@dataclass
+class Part:
+    part_id: str
+    recording: str
+    arena: str
+    frame_t: np.ndarray  # sorted camera pulse times (Harp clock), one per video frame
+    centroid_csv: Path | None
+    decoded: Path
+
+    def motion(self) -> tuple[np.ndarray, np.ndarray]:
+        """Cleaned motion: (t, raw[n, 9]) as used by the window features."""
+        m = pd.read_parquet(self.decoded / "motion.parquet")
+        cm = clean_motion(m["t"].to_numpy(), m[list(harp.MOTION_COLUMNS)].to_numpy(np.int64))
+        return cm.t, cm.raw
+
+    @cached_property
+    def centroid(self) -> np.ndarray | None:
+        if self.centroid_csv is None:
+            return None
+        return pd.read_csv(self.centroid_csv, header=None, usecols=[4, 5]).to_numpy(float)
+
+
+class Dataset:
+    def __init__(self, out: Path):
+        self.out = Path(out)
+        dec = json.loads((self.out / "decode.manifest.json").read_text())
+        self.parts: list[Part] = []
+        for p in dec["parts"]:
+            d = self.out / "decoded" / p["part_id"]
+            c = p.get("centroid")
+            self.parts.append(Part(
+                part_id=p["part_id"], recording=p["recording"], arena=arena_of(p["recording"]),
+                frame_t=np.sort(pd.read_parquet(d / "cam_pulses.parquet")["t"].to_numpy()),
+                centroid_csv=Path(c) if c and c != "None" else None, decoded=d,
+            ))
+
+    @cached_property
+    def windows(self) -> pd.DataFrame:
+        return pd.read_parquet(self.out / "windows.parquet")
+
+    @cached_property
+    def window_cdf(self) -> np.ndarray:
+        """Window histograms in emd (cumulative) space, rows aligned with ``windows``."""
+        return cdf_transform(np.load(self.out / "hist.npy"), BIN_COUNTS)
+
+    def windows_to_frames(self, window_labels: np.ndarray) -> dict[str, np.ndarray]:
+        """Expand per-window labels to frames: frame k gets the label of the window covering pulse time t_k."""
+        w = self.windows
+        out = {}
+        for p in self.parts:
+            m = (w["part_id"] == p.part_id).to_numpy()
+            ts, te, lab = w["t_start"].to_numpy()[m], w["t_end"].to_numpy()[m], window_labels[m]
+            i = np.searchsorted(ts, p.frame_t, side="right") - 1
+            ok = (i >= 0) & (p.frame_t <= te[np.clip(i, 0, None)] + 1 / 200)  # within window (one sample of slack)
+            fl = np.zeros(len(p.frame_t), dtype=np.int64)
+            fl[ok] = lab[i[ok]]
+            out[p.part_id] = fl
+        return out

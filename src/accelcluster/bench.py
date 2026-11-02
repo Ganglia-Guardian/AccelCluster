@@ -1,9 +1,9 @@
-"""Clustering runs + metrics, one configuration per process (peak RSS is per run).
+"""Run methods through the common interface and evaluate them; one configuration per process.
 
-    ac-cluster --out <dir> --method clara --n-sample 2000 --draws 5 [--tag name]
-    ac-bench   --out <dir> --grid mini     # runs a predefined grid, appends to <dir>/bench/results.jsonl
+    ac-cluster --out <dir> --config '{"method": "ap_exact", "pref_scale": 1, "tag": "ap_exact_p1"}'
+    ac-bench   --out <dir> --grid baseline [--reference ap_exact_p1]   # appends rows to <dir>/bench/results.jsonl
 
-A run writes <out>/clusters/<tag>/: labels.parquet, exemplars.npy, cluster_detail_results.csv, metrics.json.
+A run writes <out>/clusters/<tag>/: frame_labels.parquet, metrics.json.
 """
 
 from __future__ import annotations
@@ -20,22 +20,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import metrics
-from .cluster import ap_exact, clara_ap, relabel
-from .distance import cdf_transform, similarity
-from .features import BIN_COUNTS
+from .dataset import Dataset
+from .evaluate import agreement, evaluate
+from .methods import make_method
 
-GRIDS = {
-    "mini": [
-        {"method": "exact", "matlab_lower_triangle": True, "tag": "exact_lowertri"},
-        {"method": "exact", "tag": "exact_full"},
-        *({"method": "clara", "n_sample": n, "draws": 5, "tag": f"clara_{n}"} for n in (500, 1000, 2000, 4000)),
-    ],
-    "mini2": [
-        {"method": "exact", "tag": "exact_full"},  # reference, already computed
-        *({"method": "exact", "seed": s, "tag": f"exact_full_seed{s}"} for s in (1, 2)),
-        *({"method": "clara", "n_sample": n, "draws": 5, "preference": "scaled", "tag": f"clara_scaled_{n}"}
-          for n in (500, 1000, 2000, 4000)),
+GRIDS: dict[str, list[dict]] = {
+    # granularity sweep of the baseline; preference = min similarity × pref_scale (1 = MATLAB rule)
+    "baseline": [
+        {"method": "ap_exact", "pref_scale": 1.0, "tag": "ap_exact_p1"},
+        *({"method": "ap_exact", "pref_scale": s, "tag": f"ap_exact_p{s:g}"} for s in (0.25, 0.5, 2.0, 4.0)),
+        {"method": "ap_exact", "pref_scale": 1.0, "seed": 1, "tag": "ap_exact_p1_seed1"},
+        {"method": "ap_exact", "pref_scale": 1.0, "matlab_lower_triangle": True, "tag": "ap_exact_lowertri"},
+        {"method": "ap_clara", "n_sample": 2000, "preference": "scaled", "tag": "ap_clara_scaled_2000"},
     ],
 }
 
@@ -48,101 +44,92 @@ def _git_rev() -> str:
         return "unknown"
 
 
-def cluster_run(out: Path, cfg: dict, reference: str | None = None) -> dict:
-    meta = pd.read_parquet(out / "windows.parquet")
-    T = cdf_transform(np.load(out / "hist.npy"), BIN_COUNTS)
-    strata = meta["part_id"].to_numpy()
+def save_frames(path: Path, frames: dict[str, np.ndarray]) -> None:
+    pd.concat([pd.DataFrame({"part_id": k, "frame": np.arange(len(v)), "label": v}) for k, v in frames.items()],
+              ignore_index=True).to_parquet(path, index=False)
+
+
+def load_frames(path: Path) -> dict[str, np.ndarray]:
+    df = pd.read_parquet(path)
+    return {str(k): g.sort_values("frame")["label"].to_numpy() for k, g in df.groupby("part_id")}
+
+
+def run(out: Path, cfg: dict, reference: str | None = None) -> dict:
+    ds = Dataset(out)
+    seed = cfg.get("seed", 0)
+    m = make_method(cfg)
     t0 = time.perf_counter()
-    info: dict = {}
-    if cfg["method"] == "exact":
-        lower = cfg.get("matlab_lower_triangle", False)
-        ex_of, _, n_iter = ap_exact(similarity(T, T), matlab_lower_triangle=lower, random_state=cfg.get("seed", 0))
-        # exemplars in relabel order (by exemplar index), labels 1..K
-        exemplars = np.unique(ex_of)
-        labels = relabel(ex_of)
-        info["ap_iter"] = n_iter
-    else:
-        r = clara_ap(T, strata, n_sample=cfg["n_sample"], n_draws=cfg.get("draws", 5), seed=cfg.get("seed", 0),
-                     preference=cfg.get("preference", "sample_min"))
-        labels, exemplars = r.labels, r.exemplars
-        info.update(draws=r.draws, stability_ari=r.stability_ari,
-                    stability_ari_median=float(np.median(r.stability_ari)) if r.stability_ari else None)
-    seconds = time.perf_counter() - t0
-
-    tag = cfg["tag"]
-    d = out / "clusters" / tag
+    m.fit(ds, seed=seed)
+    t_fit = time.perf_counter() - t0
+    t1 = time.perf_counter()
+    frames = m.label(ds)
+    t_label = time.perf_counter() - t1
+    d = out / "clusters" / cfg["tag"]
     d.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"window": meta["window"], "cluster": labels}).to_parquet(d / "labels.parquet", index=False)
-    np.save(d / "exemplars.npy", exemplars)
-    pd.DataFrame({"ClusterIdx": labels, "Timestamp": meta["t_start"], "Folder_Name": meta["part_id"],
-                  "FrameStart": meta["frame_start"], "FrameEnd": meta["frame_end"]}).to_csv(
-        d / "cluster_detail_results.csv", index=False)
-
-    m = {
-        "size": metrics.size_stats(labels),
-        "cohesion": metrics.cohesion(T, labels, exemplars),
-        "silhouette_emd": metrics.silhouette(T, labels, strata),
-        "temporal": metrics.temporal(labels, strata),
-        "centroid_speed": metrics.eta_squared(meta["centroid_speed"].to_numpy(), labels),
-    }
-    if reference and (out / "clusters" / reference / "labels.parquet").exists() and reference != tag:
-        ref = pd.read_parquet(out / "clusters" / reference / "labels.parquet")["cluster"].to_numpy()
-        m["vs_" + reference] = metrics.agreement(ref, labels)
+    save_frames(d / "frame_labels.parquet", frames)
+    met = evaluate(ds, frames, seed=seed)
+    ref_path = out / "clusters" / str(reference) / "frame_labels.parquet"
+    if reference and reference != cfg["tag"] and ref_path.exists():
+        met["vs_reference"] = {"reference": reference, **agreement(ds, load_frames(ref_path), frames)}
     row = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"), "git": _git_rev(), "out": str(out),
-        "n_windows": int(len(T)), "config": cfg, "cluster_seconds": round(seconds, 2),
+        "config": cfg, "fit_seconds": round(t_fit, 2), "label_seconds": round(t_label, 2),
         "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
-        **info, "metrics": m,
+        "method_info": m.info, "metrics": met,
     }
     (d / "metrics.json").write_text(json.dumps(row, indent=1, default=float))
     return row
 
 
 def cluster_main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Cluster windows and compute metrics")
+    p = argparse.ArgumentParser(description="Fit + label + evaluate one method configuration")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--config", type=json.loads, help="JSON config (overrides the flags below)")
-    p.add_argument("--method", choices=["exact", "clara"], default="clara")
-    p.add_argument("--n-sample", type=int, default=5000)
-    p.add_argument("--draws", type=int, default=5)
-    p.add_argument("--matlab-lower-triangle", action="store_true")
-    p.add_argument("--tag")
+    p.add_argument("--config", type=json.loads, required=True, help='e.g. {"method": "ap_exact", "tag": "x"}')
     p.add_argument("--reference", help="tag of a run to compute ARI/NMI against")
     a = p.parse_args(argv)
-    cfg = a.config or {"method": a.method, "n_sample": a.n_sample, "draws": a.draws,
-                       "matlab_lower_triangle": a.matlab_lower_triangle}
-    cfg.setdefault("tag", a.tag or f"{cfg['method']}_{cfg.get('n_sample', 'all')}")
-    print(json.dumps(cluster_run(a.out, cfg, a.reference), default=float))
+    a.config.setdefault("tag", a.config["method"])
+    print(json.dumps(run(a.out, a.config, a.reference), default=float))
+
+
+def summary_line(row: dict) -> str:
+    m = row["metrics"]
+    s, t, sens = m["size"], m["temporal"], m["sensitivity"]
+    ref = m.get("vs_reference", {})
+    nan = float("nan")
+    return (f"{row['config']['tag']:22s} K={s['K']:4d} Keff={s['K_effective']:6.1f} fit={row['fit_seconds']:7.1f}s "
+            f"rss={row['peak_rss_mb']:6.0f}MB bout={t['bout_ratio']:.2f} "
+            f"eta2={m['centroid_speed']['eta2']:.3f} js_ratio={sens.get('js_ratio', nan):.2f} "
+            f"sess_acc={sens.get('session_bal_acc', nan):.2f}(null95={sens.get('session_bal_acc_null_p95', nan):.2f}) "
+            f"ARIref={ref.get('ari', nan):.3f}")
 
 
 def bench_main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Run a benchmark grid; one subprocess per config")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--grid", choices=sorted(GRIDS), default="mini")
-    p.add_argument("--reference", default="exact_full")
+    p.add_argument("--grid", choices=sorted(GRIDS), default="baseline")
+    p.add_argument("--reference", default="ap_exact_p1")
     p.add_argument("--rerun", action="store_true", help="rerun configs already in results.jsonl")
     a = p.parse_args(argv)
     res = a.out / "bench" / "results.jsonl"
     res.parent.mkdir(parents=True, exist_ok=True)
+    done = {}
+    if res.exists():
+        for line in res.read_text().splitlines():
+            row = json.loads(line)
+            if "fit_seconds" in row:  # rows from the current runner only
+                done[row["config"]["tag"]] = row
     grid = sorted(GRIDS[a.grid], key=lambda c: c["tag"] != a.reference)  # reference first
-    done = {json.loads(line)["config"]["tag"] for line in res.read_text().splitlines()} if res.exists() else set()
     for cfg in grid:
         if cfg["tag"] in done and not a.rerun:
-            print(f"{cfg['tag']:16s} (cached)")
+            print(summary_line(done[cfg["tag"]]) + "  (cached)", flush=True)
             continue
         r = subprocess.run([sys.executable, "-c", "from accelcluster.bench import cluster_main; cluster_main()",
                             "--out", str(a.out), "--config", json.dumps(cfg), "--reference", a.reference],
                            capture_output=True, text=True)
         if r.returncode:
-            print(f"{cfg['tag']} FAILED\n{r.stderr[-2000:]}", file=sys.stderr)
+            print(f"{cfg['tag']} FAILED\n{r.stderr[-2000:]}", file=sys.stderr, flush=True)
             continue
         line = r.stdout.strip().splitlines()[-1]
         with open(res, "a") as f:
             f.write(line + "\n")
-        row = json.loads(line)
-        m = row["metrics"]
-        vs = m.get("vs_" + a.reference, {})
-        print(f"{cfg['tag']:16s} K={m['size']['K']:4d} Keff={m['size']['K_effective']:6.1f} "
-              f"t={row['cluster_seconds']:7.2f}s rss={row['peak_rss_mb']:7.0f}MB "
-              f"sil={m['silhouette_emd']:.3f} bout={m['temporal']['bout_ratio']:.2f} "
-              f"eta2={m['centroid_speed']['eta2']:.3f} ARIref={vs.get('ari', float('nan')):.3f}", flush=True)
+        print(summary_line(json.loads(line)), flush=True)

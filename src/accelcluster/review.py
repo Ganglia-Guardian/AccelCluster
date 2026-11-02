@@ -1,7 +1,7 @@
 """Blind human review of clusters: per-cluster video clips + a static rating page.
 
-For each cluster, sample bouts (runs of consecutive same-label windows within a part):
-``n_proto`` bouts closest to the exemplar and ``n_random`` random bouts, spread across parts.
+For each cluster, sample bouts (runs of the same label on the frame grid, within a part): the
+``n_long`` longest bouts and ``n_random`` random bouts spread across parts. Works for any method.
 Clips are cut from ``gh_trackcrop`` with ``pad`` frames of context; in-cluster frames get a
 coloured border so the rater knows which span to judge.
 
@@ -29,34 +29,34 @@ BORDER = 6
 class Bout:
     cluster: int
     part_id: str
-    w0: int  # first window (global index)
-    w1: int  # last window (inclusive)
     frame_start: int
-    frame_end: int
+    frame_end: int  # exclusive
+
+    @property
+    def n(self) -> int:
+        return self.frame_end - self.frame_start
 
 
-def find_bouts(labels: np.ndarray, meta: pd.DataFrame, max_gap_s: float = 0.02) -> list[Bout]:
-    part = meta["part_id"].to_numpy()
-    ts, te = meta["t_start"].to_numpy(), meta["t_end"].to_numpy()
-    contiguous = np.zeros(len(labels), dtype=bool)
-    contiguous[1:] = (labels[1:] == labels[:-1]) & (part[1:] == part[:-1]) & (ts[1:] - te[:-1] < max_gap_s)
-    starts = np.flatnonzero(~contiguous)
-    ends = np.r_[starts[1:] - 1, len(labels) - 1]
-    fs, fe = meta["frame_start"].to_numpy(), meta["frame_end"].to_numpy()
-    return [Bout(int(labels[a]), str(part[a]), int(a), int(b), int(fs[a]), int(fe[b])) for a, b in zip(starts, ends,
-                                                                                                         strict=True)]
+def find_bouts(frames: dict[str, np.ndarray]) -> list[Bout]:
+    """Runs of identical non-zero labels on the frame grid, per part."""
+    out = []
+    for part, lab in frames.items():
+        change = np.flatnonzero(np.r_[True, lab[1:] != lab[:-1]])
+        ends = np.r_[change[1:], len(lab)]
+        out += [Bout(int(lab[a]), part, int(a), int(b)) for a, b in zip(change, ends, strict=True) if lab[a] > 0]
+    return out
 
 
-def choose_bouts(bouts: list[Bout], d_exemplar: np.ndarray, n_proto: int, n_random: int,
-                 rng: np.random.Generator) -> dict[int, list[Bout]]:
+def choose_bouts(bouts: list[Bout], n_long: int, n_random: int, rng: np.random.Generator) -> dict[int, list[Bout]]:
+    """Per cluster: the ``n_long`` longest bouts (clearest examples) + ``n_random`` random bouts spread over parts."""
     by_cluster: dict[int, list[Bout]] = {}
     for b in bouts:
         by_cluster.setdefault(b.cluster, []).append(b)
     chosen = {}
     for k, bs in by_cluster.items():
-        score = np.array([d_exemplar[b.w0 : b.w1 + 1].min() for b in bs])
-        proto = [bs[i] for i in np.argsort(score)[:n_proto]]
-        rest = [b for b in bs if b not in proto]
+        order = sorted(range(len(bs)), key=lambda i: (-bs[i].n, rng.random()))
+        longest = [bs[i] for i in order[:n_long]]
+        rest = [bs[i] for i in order[n_long:]]
         by_part: dict[str, list[Bout]] = {}
         for i in rng.permutation(len(rest)):
             by_part.setdefault(rest[i].part_id, []).append(rest[i])
@@ -66,7 +66,7 @@ def choose_bouts(bouts: list[Bout], d_exemplar: np.ndarray, n_proto: int, n_rand
             for q in queues:
                 if q and len(picked) < n_random:
                     picked.append(q.pop())
-        chosen[k] = proto + picked
+        chosen[k] = longest + picked
     return chosen
 
 
@@ -132,35 +132,28 @@ document.getElementById('copy').onclick=async()=>{const c=csv();const o=document
 </script></body></html>"""
 
 
-def build_review(out_dir: Path, labels: np.ndarray, exemplars: np.ndarray, T: np.ndarray, meta: pd.DataFrame,
-                 trackcrop: dict[str, Path], *, n_proto: int = 3, n_random: int = 5, n_decoys: int = 3,
-                 pad: int = 15, seed: int = 0, name: str = "review") -> dict:
+def build_review(out_dir: Path, frames: dict[str, np.ndarray], trackcrop: dict[str, Path], *, n_long: int = 3,
+                 n_random: int = 5, n_decoys: int = 3, pad: int = 15, seed: int = 0, name: str = "review") -> dict:
     rng = np.random.default_rng(seed)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "clips").mkdir(exist_ok=True)
-    d_ex = np.abs(T - T[exemplars[labels - 1]]).sum(axis=1)
-    bouts = find_bouts(labels, meta)
-    chosen = choose_bouts(bouts, d_ex, n_proto, n_random, rng)
-    blocks: dict[str, dict] = {}
-    for k, bs in chosen.items():
-        blocks[f"c{k}"] = {"truth": "cluster", "cluster": k, "bouts": bs}
-    real = list(chosen)
-    per_block = n_proto + n_random
-    for j in range(n_decoys):
+    chosen = choose_bouts(find_bouts(frames), n_long, n_random, rng)
+    blocks: list[dict] = [{"truth": "cluster", "cluster": k, "bouts": bs} for k, bs in sorted(chosen.items())]
+    real = sorted(chosen)
+    per_block = n_long + n_random
+    for _ in range(n_decoys):
         ks = rng.choice(real, size=min(per_block, len(real)), replace=False)
-        blocks[f"d{j}"] = {"truth": "decoy", "cluster": None,
-                           "bouts": [chosen[int(k)][rng.integers(len(chosen[int(k)]))] for k in ks]}
+        blocks.append({"truth": "decoy", "cluster": None,
+                       "bouts": [chosen[int(k)][rng.integers(len(chosen[int(k)]))] for k in ks]})
     anon = rng.permutation(len(blocks))
-    key, jobs = {}, {}
-    sections = []
-    for blk, a in zip(blocks.values(), anon, strict=True):
+    key, jobs, sections = {}, {}, []
+    for blk, a in zip(blocks, anon, strict=True):
         aid = f"B{a + 1:03d}"
         key[aid] = {"truth": blk["truth"], "cluster": blk["cluster"], "clips": []}
         vids = []
         for i, b in enumerate(blk["bouts"]):
             fn = f"clips/{aid}_{i}.mp4"
-            key[aid]["clips"].append({"part": b.part_id, "frames": [b.frame_start, b.frame_end],
-                                      "windows": [b.w0, b.w1]})
+            key[aid]["clips"].append({"part": b.part_id, "frames": [b.frame_start, b.frame_end]})
             jobs.setdefault(b.part_id, []).append((str(out_dir / fn), b.frame_start - pad, b.frame_end + pad,
                                                    b.frame_start, b.frame_end))
             vids.append(f'<video src="{fn}" autoplay loop muted playsinline></video>')
