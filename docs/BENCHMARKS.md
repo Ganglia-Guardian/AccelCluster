@@ -78,3 +78,28 @@ Raw rows: `bench/results.jsonl` under each output dir. Decisions: `DEVIATIONS.md
 | clara_scaled 500 / 1k / 2k / 4k | 28 / 26 / 26 / 24 | 19.9–21.7 | 1–138 | 436–982 | 0.16–0.19 | 1.32–1.41 | 0.010–0.014 | 0.45 / 0.39 / 0.50 / 0.60 |
 
 Entropy rate of the exact_full label sequence: 2.74 bits vs 4.13 bits under shuffle.
+
+### mini5, 2026-11-02 — method interface, frame-grid evaluation (commits 6cc0943, 3a4a932)
+
+Sensitivity = session distinguishability on 70 chunks of 30 s; null p95 ≈ 0.20–0.23 for every run (chance 0.14).
+Binomial SE at 0.4 with 70 chunks ≈ 0.06, so differences under ~0.15 are **not** resolvable on mini5.
+
+| run | K | fit s | RSS MB | bout ratio | η² speed | JS ratio | session acc | ARI vs ap_exact_p1 |
+|---|---|---|---|---|---|---|---|---|
+| ap_exact pref×0.25 / 0.5 / 1 / 2 / 4 | 55 / 35 / 24 / 16 / 10 | 64–146 | ~2490 | 1.24–2.01 | 0.013–0.020 | 1.20–1.32 | 0.44 / 0.39 / 0.36 / 0.40 / 0.36 | 0.34 / 0.45 / — / 0.48 / 0.34 |
+| ap_exact seed 1 | 24 | 100 | 2490 | 1.39 | 0.014 | 1.26 | 0.36 | **1.000** |
+| ap_exact lower-triangle (MATLAB) | 26 | 161 | 2487 | 1.36 | 0.016 | 1.27 | 0.37 | 0.40 |
+| ap_clara scaled n=2000 | 26 | 32 | 429 | 1.33 | 0.015 | 1.27 | 0.40 | 0.50 |
+| hmm K = 12 / 24 / 36 (κ=100) | 12 / 24 / 36 | 5 / 30 / 63 | ~270 | 2.28 / 1.71 / 1.56 | 0.013–0.017 | 1.25 | 0.36 / 0.43 / 0.43 | 0.29 / 0.32 / 0.26 |
+| hmm K=24 κ = 0 / 1000 | 24 | 30 / 20 | ~272 | 1.62 / 1.87 | 0.016 | 1.25 | 0.46 / 0.36 | 0.28 / 0.31 |
+| hmm K=24 seed 1 | 24 | 22 | 272 | 1.76 | 0.021 | 1.24 | 0.40 | 0.30 |
+
+Reproducibility: ap_exact seed 0 vs 1 ARI 1.000 (labels by nearest exemplar remove AP's tie-break noise);
+hmm K=24 seed 0 vs 1 ARI **0.52** (EM local optima → needs restarts); ap_clara vs ap_exact 0.50.
+hmm K=36 and κ=0 hit the 200-iteration cap.
+
+Findings: (1) all methods are equally sensitive within mini5's resolution, so mini5 can't rank them on the primary
+criterion. Needed: CIs on sensitivity, and a larger dev set (e.g. 30 min/part) for sensitivity ranking; mini5 stays the
+exact-reference set. (2) HMM: ~10× less memory, linear scaling, longer bouts at matched K, but unstable across seeds.
+(3) Sampled AP keeps the session information of exact AP (0.40 vs 0.36) despite ARI 0.50 against it; matching exact
+labels may be the wrong bar.
