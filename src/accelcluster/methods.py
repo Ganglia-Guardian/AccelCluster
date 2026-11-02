@@ -110,14 +110,23 @@ class HMMWindows(Method):
         Z = self.pca.transform(self.scaler.transform(X))
         k = self.cfg.get("n_states", 20)
         kappa = self.cfg.get("kappa", 100.0)
-        self.hmm = GaussianHMM(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
-                               random_state=seed, transmat_prior=1.0 + kappa * np.eye(k), tol=1e-3)
         order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
                            kind="stable")
-        self.hmm.fit(Z[order], self._lengths(ds))
-        mon = self.hmm.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
-        self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_iter": int(mon.iter),
-                     "hit_max_iter": int(mon.iter) >= self.hmm.n_iter, "loglik": float(mon.history[-1])}
+        lengths = self._lengths(ds)
+        # EM finds local optima: n_init restarts from different k-means inits, keep the best log-likelihood
+        runs = []
+        for r in range(self.cfg.get("n_init", 1)):
+            h = GaussianHMM(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
+                            random_state=seed * 1000 + r, transmat_prior=1.0 + kappa * np.eye(k), tol=1e-3)
+            h.fit(Z[order], lengths)
+            mon = h.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
+            runs.append((float(h.score(Z[order], lengths)), h, int(mon.iter)))
+        best = max(runs, key=lambda x: x[0])
+        self.hmm = best[1]
+        self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_init": len(runs), "n_iter": best[2],
+                     "hit_max_iter": best[2] >= self.hmm.n_iter, "loglik": best[0],
+                     "restart_logliks": [round(x[0], 1) for x in runs],
+                     "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs)}
 
     def label(self, ds: Dataset) -> dict[str, np.ndarray]:
         Z = self.pca.transform(self.scaler.transform(self._features(ds)))

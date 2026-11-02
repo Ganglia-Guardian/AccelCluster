@@ -87,23 +87,66 @@ def sensitivity(ds: Dataset, g: dict[str, np.ndarray], K: int, chunk_s: float = 
 
     X = _clr(U * steps)
 
-    def cv_acc(y: np.ndarray) -> float:
+    def cv_pred(y: np.ndarray) -> np.ndarray | None:
         preds = np.empty(len(y), dtype=object)
         for h in (0, 1):
             tr, te = half != h, half == h
             if len(set(y[tr])) < 2:
-                return float("nan")
+                return None
             clf = LogisticRegression(max_iter=2000, C=1.0).fit(X[tr], y[tr])
             preds[te] = clf.predict(X[te])
-        return float(balanced_accuracy_score(y, preds.astype(str)))
+        return preds.astype(str)
 
-    out["session_bal_acc"] = cv_acc(part)
+    def cv_acc(y: np.ndarray) -> float:
+        p = cv_pred(y)
+        return float("nan") if p is None else float(balanced_accuracy_score(y, p))
+
+    pred = cv_pred(part)
+    out["session_bal_acc"] = float("nan") if pred is None else float(balanced_accuracy_score(part, pred))
     rng = np.random.default_rng(seed)
+    if pred is not None:
+        # 95% CI: bootstrap test chunks within each part (stratified), predictions held fixed. Chunks within a
+        # part are autocorrelated, so this is a lower bound on the uncertainty; compare methods with the
+        # paired version (``paired_bootstrap``) on the same chunks.
+        out["session_correct"] = (pred == part).astype(int).tolist()
+        out["session_part"] = part.tolist()
+        brng = np.random.default_rng([seed, 1])  # separate stream: the permutation null stays as before
+        idx_by_part = [np.flatnonzero(part == p) for p in np.unique(part)]
+        boot = [balanced_accuracy_score(part[ii], pred[ii]) for ii in
+                (np.concatenate([brng.choice(ix, len(ix)) for ix in idx_by_part]) for _ in range(1000))]
+        out["session_bal_acc_ci95"] = [float(np.quantile(boot, 0.025)), float(np.quantile(boot, 0.975))]
     null = np.array([cv_acc(rng.permutation(part)) for _ in range(n_perm)])
     out["session_bal_acc_chance"] = 1.0 / len(set(part))
+    if n_perm == 0:
+        return out
     out["session_bal_acc_null_p95"] = float(np.nanquantile(null, 0.95))
     out["session_bal_acc_p"] = float((np.sum(null >= out["session_bal_acc"]) + 1) / (len(null) + 1))
     return out
+
+
+def paired_bootstrap(sens_a: dict, sens_b: dict, n_boot: int = 2000, seed: int = 0) -> dict:
+    """Difference in session balanced accuracy (b − a) with a 95% CI, resampling the *same* chunks for both.
+
+    Balanced accuracy = mean over parts of the share of that part's chunks named correctly, so it is
+    recomputed from the per-chunk ``session_correct`` vectors saved by ``sensitivity``.
+    """
+    part = np.array(sens_a["session_part"])
+    if list(part) != list(sens_b["session_part"]):
+        raise ValueError("methods were evaluated on different chunks")
+    ca, cb = np.array(sens_a["session_correct"]), np.array(sens_b["session_correct"])
+    idx = [np.flatnonzero(part == p) for p in np.unique(part)]
+
+    def bal(c: np.ndarray, ii: list[np.ndarray]) -> float:
+        return float(np.mean([c[i].mean() for i in ii]))
+
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(n_boot):
+        ii = [rng.choice(i, len(i)) for i in idx]
+        diffs.append(bal(cb, ii) - bal(ca, ii))
+    diffs = np.array(diffs)
+    return {"diff": bal(cb, idx) - bal(ca, idx), "ci95": [float(np.quantile(diffs, 0.025)),
+            float(np.quantile(diffs, 0.975))], "p_b_not_better": float((np.sum(diffs <= 0) + 1) / (n_boot + 1))}
 
 
 def evaluate(ds: Dataset, frames: dict[str, np.ndarray], *, chunk_s: float = 30.0, seed: int = 0) -> dict:

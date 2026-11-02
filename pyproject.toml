@@ -21,6 +21,7 @@ ac-decode = "accelcluster.cli:decode_main"
 ac-windows = "accelcluster.cli:windows_main"
 ac-cluster = "accelcluster.bench:cluster_main"
 ac-bench = "accelcluster.bench:bench_main"
+ac-compare = "accelcluster.bench:compare_main"
 ac-review = "accelcluster.cli:review_main"
 
 [dependency-groups]

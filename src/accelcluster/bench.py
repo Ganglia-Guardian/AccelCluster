@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from .dataset import Dataset
-from .evaluate import agreement, evaluate
+from .evaluate import agreement, evaluate, grid, paired_bootstrap, sensitivity
 from .methods import make_method
 
 GRIDS: dict[str, list[dict]] = {
@@ -39,6 +39,11 @@ GRIDS: dict[str, list[dict]] = {
         {"method": "hmm_windows", "n_states": 24, "kappa": 0.0, "tag": "hmm_k24_kappa0"},
         {"method": "hmm_windows", "n_states": 24, "kappa": 1000.0, "tag": "hmm_k24_kappa1000"},
         {"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "seed": 1, "tag": "hmm_k24_seed1"},
+    ],
+    # EM restarts (keep best log-likelihood) and a higher iteration cap: does seed reproducibility improve?
+    "hmm_restarts": [
+        *({"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 8, "n_iter": 500, "seed": s,
+           "tag": f"hmm_k24_init8_seed{s}"} for s in (0, 1, 2)),
     ],
 }
 
@@ -103,10 +108,13 @@ def summary_line(row: dict) -> str:
     s, t, sens = m["size"], m["temporal"], m["sensitivity"]
     ref = m.get("vs_reference", {})
     nan = float("nan")
+    lo, hi = sens.get("session_bal_acc_ci95", [nan, nan])
     return (f"{row['config']['tag']:22s} K={s['K']:4d} Keff={s['K_effective']:6.1f} fit={row['fit_seconds']:7.1f}s "
             f"rss={row['peak_rss_mb']:6.0f}MB bout={t['bout_ratio']:.2f} "
             f"eta2={m['centroid_speed']['eta2']:.3f} js_ratio={sens.get('js_ratio', nan):.2f} "
-            f"sess_acc={sens.get('session_bal_acc', nan):.2f}(null95={sens.get('session_bal_acc_null_p95', nan):.2f}) "
+            f"sess_acc={sens.get('session_bal_acc', nan):.2f}"
+            f"[{lo:.2f},{hi:.2f}]"
+            f"(null95={sens.get('session_bal_acc_null_p95', nan):.2f}) "
             f"ARIref={ref.get('ari', nan):.3f}")
 
 
@@ -140,3 +148,34 @@ def bench_main(argv: list[str] | None = None) -> None:
         with open(res, "a") as f:
             f.write(line + "\n")
         print(summary_line(json.loads(line)), flush=True)
+
+
+def compare_main(argv: list[str] | None = None) -> None:
+    """Re-score saved runs on the same chunks: accuracy + 95% CI, paired difference vs a reference."""
+    p = argparse.ArgumentParser(description="Paired sensitivity comparison of saved runs")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--reference", default="ap_exact_p1")
+    p.add_argument("tags", nargs="*", help="default: every run in <out>/clusters")
+    p.add_argument("--n-perm", type=int, default=0, help="permutation-null draws (slow; 0 = skip)")
+    a = p.parse_args(argv)
+    ds = Dataset(a.out)
+    tags = a.tags or sorted(d.name for d in (a.out / "clusters").iterdir() if (d / "frame_labels.parquet").exists())
+    sens = {}
+    for t in [a.reference, *[t for t in tags if t != a.reference]]:
+        frames = load_frames(a.out / "clusters" / t / "frame_labels.parquet")
+        g = grid(ds, frames)
+        K = int(max(v.max() for v in g.values()))
+        sens[t] = sensitivity(ds, g, K, n_perm=a.n_perm)
+    ref = sens[a.reference]
+    rows = []
+    for t, s in sens.items():
+        row = {"tag": t, "acc": s["session_bal_acc"], "ci95": s["session_bal_acc_ci95"]}
+        if t != a.reference:
+            row["vs_ref"] = paired_bootstrap(ref, s)
+        rows.append(row)
+        d = row.get("vs_ref")
+        print(f"{t:24s} acc={row['acc']:.3f} [{row['ci95'][0]:.3f},{row['ci95'][1]:.3f}]"
+              + (f"  diff_vs_{a.reference}={d['diff']:+.3f} [{d['ci95'][0]:+.3f},{d['ci95'][1]:+.3f}]" if d else ""))
+    out = a.out / "bench" / "compare.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(rows, indent=1))
