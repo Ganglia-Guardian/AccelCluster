@@ -13,6 +13,9 @@ recorded with the git commit. Human review answers the question the numbers can'
 `mini5` is small enough for exact AP (dense, about 2.1 GB peak, about 100 s on vega), so every approximation can be
 compared against the exact answer on it.
 
+All metrics below are computed by `evaluate.py` on labels per video frame, subsampled to a 0.3 s grid, so
+methods with different native time steps are compared on the same footing.
+
 ## How to run
 
 ```
@@ -37,6 +40,8 @@ Configs already present in `results.jsonl` are skipped unless `--rerun`.
 | separation | `silhouette_emd` | silhouette with the pipeline's emd metric, 5k stratified sample | in [-1, 1]; higher = better separated |
 | temporal | `bout_ratio`, `entropy_rate_bits` vs null | mean run length of identical consecutive labels ÷ same under within-part label shuffle | > 1: clusters persist across 0.3 s windows more than chance; real behaviours last longer than one window |
 | external | `centroid_speed.eta2` vs `eta2_null_p99` | variance of video-tracked centroid speed explained by cluster label | video tracking is independent of the IMU; eta² above the permutation null = clusters carry locomotion information |
+| sensitivity | `js_ratio` | mean Jensen–Shannon distance between 30 s usage vectors of different arenas ÷ within the same part | > 1: arenas differ more than within-session variation |
+| sensitivity | `session_bal_acc` vs `session_bal_acc_null_p95`, `_p` | logistic regression on CLR usage of 30 s chunks; train on first halves of parts, test on second halves (and vice versa); balanced accuracy at naming the part; null = chunk-label permutation | primary criterion with one mouse. Arena-level CV is not reported: with one mouse a classifier can learn session identity, so any arena labelling is learnable (synthetic null p95 = 0.89) |
 | human | `coherent_rate` (cluster vs decoy) | blind ratings from the review page (`review.score_ratings`) | decoy rate is the raters' false-positive rate; real − decoy is the signal |
 
 ### Traps

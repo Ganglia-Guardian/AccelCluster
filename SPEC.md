@@ -1,6 +1,6 @@
 # AccelCluster Python pipeline — SPEC
 
-Status: **DRAFT, pending approval** (2026-11-02). Branch `python-pipeline`.
+Status: **ACTIVE** (approved 2026-11-02). Branch `python-pipeline`. Background: `docs/LITERATURE.md`.
 
 ## Goal
 
@@ -85,3 +85,33 @@ Proposed scalable method (DEV-003, needs the E1 result before adoption): CLARA-s
 
 - Wired vs wireless and arena type per recording: CLI flags for now; source of truth TBD.
 - Who consumes `cluster_detail_results.csv` downstream (column compatibility with the Visualizations repo).
+
+## Method comparison protocol (approved 2026-11-02)
+
+Goal: choose the segmentation approach for longitudinal disease-vs-control comparisons of behaviour space
+on evidence, not by default. The current AP + emd method is the baseline entry.
+
+**Interface** (`methods.py`): `fit(Dataset, seed)` learns one shared vocabulary from all parts;
+`label(Dataset)` returns an int label per **video frame** (0 = unlabelled) and must work on data it wasn't
+fitted on. Evaluation (`evaluate.py`) is method-agnostic on a 0.3 s frame grid.
+
+**Factors:** features (IMU window histograms | raw IMU | wavelets | + video centroid speed/rotation) ×
+method × granularity knob (AP preference, HMM states/stickiness, HDBSCAN min size).
+
+**Criteria, in priority order:**
+1. Sensitivity. With one mouse: session distinguishability (held-out halves, CLR usage, vs chunk-permutation
+   null) and JS ratio between arenas vs within sessions. With ≥ 2 animals: arena/genotype/age classification
+   with **leave-animal-out** CV. Arena discrimination stands in for disease sensitivity until cohort data exist
+   (user-approved default; changeable).
+2. Reproducibility: ARI across seeds / samples; later, across animals (fit on some, label others).
+3. Human validity: blind review with decoys (`ac-review`), ≥ 2 raters, top 2–3 candidates only.
+4. External: video centroid-speed η², bout durations, entropy rate vs null.
+5. Cost: fit/label time and peak RSS vs data size; nothing with N² memory at full scale.
+
+**Rules:** compare methods across their granularity sweep (metric vs K), never at one setting. Tune on
+`mini5`; keep a held-out test set (another day, then another mouse) untouched until the final comparison.
+Every adoption or rejection goes into `docs/DEVIATIONS.md` with its evidence.
+
+**Candidate order:** 0 AP exact (baseline) → 1 scalable exemplar clustering (k-medoids / sparse-kNN AP) →
+2 sticky HMM on window features → 3 AR-HMM on raw IMU (MoSeq-style) → 4 UMAP + HDBSCAN + classifier
+(B-SOiD-style) → 5 add video features to the best → 6 deep sequence model (VAME-style) only if 2–5 plateau.
