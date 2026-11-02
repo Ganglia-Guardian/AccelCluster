@@ -1,16 +1,39 @@
 [project]
-name = "clusterclips"
+name = "accelcluster"
 version = "0.1.0"
-description = "Demultiplex behavior video into per-cluster videos using IMU cluster labels"
-requires-python = ">=3.10"
+description = "IMU behaviour clustering pipeline (Python port of the AccelCluster MATLAB pipeline)"
+requires-python = ">=3.11"
 dependencies = [
     "av>=12.0",
     "numpy>=1.24",
     "pandas>=2.0",
+    "pyarrow>=15",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
 ]
 
 [project.optional-dependencies]
 cv2 = ["opencv-python>=4.8"]
 
-[tool.uv]
-package = false
+[project.scripts]
+ac-decode = "accelcluster.cli:decode_main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/accelcluster"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["clusterclips_src", "clusterclips.py", "stitched.py", "stitched_novid.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
