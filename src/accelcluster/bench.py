@@ -33,6 +33,13 @@ GRIDS: dict[str, list[dict]] = {
         {"method": "ap_exact", "pref_scale": 1.0, "matlab_lower_triangle": True, "tag": "ap_exact_lowertri"},
         {"method": "ap_clara", "n_sample": 2000, "preference": "scaled", "tag": "ap_clara_scaled_2000"},
     ],
+    # candidate 2: sticky HMM on window features; sweep states (granularity) and stickiness
+    "hmm": [
+        *({"method": "hmm_windows", "n_states": k, "kappa": 100.0, "tag": f"hmm_k{k}"} for k in (12, 24, 36)),
+        {"method": "hmm_windows", "n_states": 24, "kappa": 0.0, "tag": "hmm_k24_kappa0"},
+        {"method": "hmm_windows", "n_states": 24, "kappa": 1000.0, "tag": "hmm_k24_kappa1000"},
+        {"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "seed": 1, "tag": "hmm_k24_seed1"},
+    ],
 }
 
 

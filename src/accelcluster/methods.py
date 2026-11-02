@@ -76,7 +76,59 @@ class APClara(_ExemplarMethod):
         self.info = {"K": len(r.exemplars), "draws": r.draws, "stability_ari": r.stability_ari}
 
 
-METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara)}
+class HMMWindows(Method):
+    """Sticky Gaussian HMM on the window features (candidate 2 in SPEC).
+
+    Features: window CDF vectors without each feature's last (constant) bin, standardised, PCA-whitened
+    to ``pca_var`` of variance. Sequences = parts (consecutive windows). Stickiness: Dirichlet prior on
+    the transition matrix, ``1 + kappa`` on the diagonal (MAP EM), which favours staying in a state.
+    cfg: n_states (granularity knob), kappa, pca_var, n_iter.
+    """
+
+    name = "hmm_windows"
+
+    def _features(self, ds: Dataset) -> np.ndarray:
+        from .features import BIN_COUNTS
+
+        keep = np.ones(sum(BIN_COUNTS), dtype=bool)
+        keep[np.cumsum(BIN_COUNTS) - 1] = False  # cumulative last bin is constant
+        return ds.window_cdf[:, keep]
+
+    def _lengths(self, ds: Dataset) -> list[int]:
+        pid = ds.windows["part_id"].to_numpy()
+        return [int((pid == p.part_id).sum()) for p in ds.parts]
+
+    def fit(self, ds: Dataset, seed: int = 0) -> None:
+        from hmmlearn.hmm import GaussianHMM
+        from sklearn.decomposition import PCA
+        from sklearn.preprocessing import StandardScaler
+
+        X = self._features(ds)
+        self.scaler = StandardScaler().fit(X)
+        self.pca = PCA(n_components=self.cfg.get("pca_var", 0.99), whiten=True, random_state=seed).fit(
+            self.scaler.transform(X))
+        Z = self.pca.transform(self.scaler.transform(X))
+        k = self.cfg.get("n_states", 20)
+        kappa = self.cfg.get("kappa", 100.0)
+        self.hmm = GaussianHMM(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
+                               random_state=seed, transmat_prior=1.0 + kappa * np.eye(k), tol=1e-3)
+        order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
+                           kind="stable")
+        self.hmm.fit(Z[order], self._lengths(ds))
+        mon = self.hmm.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
+        self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_iter": int(mon.iter),
+                     "hit_max_iter": int(mon.iter) >= self.hmm.n_iter, "loglik": float(mon.history[-1])}
+
+    def label(self, ds: Dataset) -> dict[str, np.ndarray]:
+        Z = self.pca.transform(self.scaler.transform(self._features(ds)))
+        order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
+                           kind="stable")
+        states = np.empty(len(Z), dtype=np.int64)
+        states[order] = self.hmm.predict(Z[order], self._lengths(ds))
+        return ds.windows_to_frames(states + 1)
+
+
+METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, HMMWindows)}
 
 
 def make_method(cfg: dict) -> Method:
