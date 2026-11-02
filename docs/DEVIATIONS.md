@@ -39,8 +39,17 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
   fits clusters then assigns all frames with a classifier, >90% agreement on held-out frames.
   Stability as a diagnostic only: von Luxburg 2010 (arXiv:1007.1075); Ben-David et al. 2006 warn it is
   not a reliable K selector.
-- **Evidence (our data):** E1 (exact vs sampled on a 13k-window part) — pending.
-- **Status:** PROPOSED
+- **Evidence (our data, mini5, 6,961 windows, commit 0606121+, `ac-bench --grid mini/mini2`):**
+  - Seed ceiling: exact AP vs exact AP with other noise seeds, ARI 0.993–0.995 (K = 24 each).
+  - Preference = sample min (MATLAB rule on the sample): K = 6 / 9 / 14 / 16 for n = 500 / 1k / 2k / 4k;
+    ARI vs exact 0.23 / 0.31 / 0.51 / 0.57.
+  - Preference = sample min × n/N (objective-preserving scaling): K = 28 / 26 / 26 / 24; ARI vs exact
+    0.45 / 0.39 / 0.50 / 0.60; agreement between the 5 draws (median ARI) 0.35 / 0.36 / 0.45 / 0.57.
+  - Conclusion: scaling fixes K, but sampled partitions are far from the exact one and from each other.
+    Silhouette (emd) ≈ 0.19 → weak cluster boundaries; the partition depends on which windows can be exemplars.
+- **Status:** MEASURED — **REJECTED as-is** (fails the "ARI vs exact ≈ seed ceiling" bar). Next candidate:
+  sparse AP on a k-nearest-neighbour similarity graph (Frey & Dueck 2007 sparse formulation). It keeps every window
+  as an exemplar candidate with memory O(N·k); to be benchmarked the same way.
 
 ## DEV-004 — Fix: arena / connection arguments swapped
 - **MATLAB:** `VPAPPAxes(…, arena, connect, …)` is called as `VPAPPAxes(…, connect, arena, …)` from
@@ -89,8 +98,10 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Python default:** full symmetric similarity (standard Frey & Dueck 2007 AP). `matlab_lower_triangle=True`
   reproduces MATLAB (ARI 1.0 vs Octave on identical input).
 - **Why:** the lower-triangle restriction makes results depend on window order (time) and biases exemplars
-  toward early windows. Effect size to be measured (E2: ARI and K, lower-triangle vs full, on mini5).
-- **Status:** PROPOSED (needs E2)
+  toward early windows.
+- **Evidence (mini5):** lower-triangle vs full: ARI 0.390 (seed ceiling 0.995), K 26 vs 24, silhouette 0.156 vs
+  0.187; bout ratio (1.38) and centroid-speed η² (0.011) unchanged. Runtime 161 s vs 101 s.
+- **Status:** ADOPTED (default full matrix; `matlab_lower_triangle=True` kept for parity)
 
 ## DEV-008 — Per-part processing on the real Harp clock
 - **MATLAB/stitched.py:** concatenates all folders. Later folders get synthetic timestamps
@@ -103,3 +114,8 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Evidence:** from reading the code (`stitched.py` `process_harp_motion_files`, `continue_timestamps`). Within
   one part, Python and stitched.py cleaning are identical (V2: same samples, same values, Δt = 0).
 - **Status:** ADOPTED
+
+## E0 — duplicate windows (measurement, no deviation)
+- mini5: 6,961 windows, 6,951 unique histogram vectors; 18 windows (0.3%) share a vector, max multiplicity 3.
+  Deduplication would not reduce cost. The < 1.0 ARI between Python and Octave AP on identical similarity matrices
+  (0.977–1.0) is AP's noise-seed sensitivity, not ties.
