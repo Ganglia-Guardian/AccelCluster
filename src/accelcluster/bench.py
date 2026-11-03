@@ -57,6 +57,12 @@ GRIDS: dict[str, list[dict]] = {
         {"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 4, "n_iter": 500, "seed": 1,
          "tag": "hmm_k24_init4_seed1"},
     ],
+    # full data (all of mouse 021125_20, ~19 h): measures scale-up time/memory and whether more data sharpens HMM
+    "full": [
+        {"method": "ap_clara", "n_sample": 2000, "preference": "scaled", "tag": "ap_clara_scaled_2000"},
+        *({"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 4, "n_iter": 500, "seed": s,
+           "tag": f"hmm_k24_init4_seed{s}"} for s in (0, 1)),
+    ],
 }
 
 
