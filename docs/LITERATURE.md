@@ -74,6 +74,80 @@ our IMU would be new and needs its own validation.
 6. **Confounds.** Arena type changes behaviour (restricted / open / 3D arenas in our data), and sessions differ in
    length and data loss. Keep the protocol identical across time points or model arena as a covariate.
 
+## 5. Choosing K and grouping clusters (added 2026-11-03)
+
+Question: should the number of behaviours stop growing with recording length, and can the level of detail be found
+algorithmically rather than chosen by hand? Context: our sampled AP gave K = 26 / 71 / 230 on mini5 / dev30 / full
+(DEV-003, BENCHMARKS "full").
+
+### 5.1 Why K grows with N
+
+- **MoSeq says it outright.** Wiltschko 2015 (Neuron 88:1121, verified): "as the amount of data fed to the algorithm
+  increases, the number of discovered modules necessarily rises." They report "~60 reliably-used behavioral modules";
+  "51 modules explained 95 percent of imaging frames, and 65 modules explained 99 percent". Model-free changepoint blocks
+  had a mean of 358 ms (SD 495 ms), and module durations were *compared* with them afterwards, not fitted to them
+  (verified).
+- **Keypoint-MoSeq doesn't fix this either; it reports at a fixed resolution.** κ was "adjusted separately for each dataset to ensure a
+  median state duration of 400 ms", and "we excluded rare states (frequency < 0.5%) from downstream analysis" (Weinreb
+  2024, verified). Both the duration target and the usage cut-off are set by hand.
+- **MotionMapper:** >100 stereotyped behaviours in flies (Berman 2014, J R Soc Interface 11:20140672, verified at
+  abstract level). The count follows from the embedding's density smoothing (from memory).
+- **Klaus 2017** (verified, Methods): AP "with the preference parameter set to 0.5 (similar results were obtained over a
+  wide range tested; the particular value was chosen to maximize the accuracy of cluster separation … while maintaining
+  a stable number of behavioral clusters)". So in the original method the resolution was tuned by hand, and partly on the
+  outcome.
+- **Why it happens:** any objective with a fixed per-cluster cost (AP's preference) gains more by splitting a common
+  behaviour as N grows. A Dirichlet-process prior expects K ≈ α·log N (Antoniak 1974, standard result, from memory).
+  Likelihood criteria (BIC) keep adding states on real data, because real data are never exactly a finite mixture (from
+  memory). Our `scaled` preference (sample min × n/N, `cluster.py`) also shrinks the per-cluster cost with N, which adds
+  further growth.
+
+Reading: the repertoire of *distinct* behaviours should level off, but methods measure "distinguishable at this
+resolution", which keeps rising with data. Rare behaviours also appear in longer recordings (long tail). A fair test is
+a K-vs-N saturation curve at fixed resolution, on nested subsamples of the full data.
+
+### 5.2 Grouping clusters
+
+Two kinds of grouping exist, and they answer different questions:
+
+- **By kinematics (what it looks like).** Klaus 2017 (verified) computed a cluster×cluster "behavioral similarity" from the
+  mean histograms of the clusters with the same EMD similarity and showed it correlates with striatal ensemble similarity.
+  Our `ac-results` stage ports this matrix (`Cluster2MotionJT2`). In Berezhnoi 2025 (§3), within-syllable velocity was the
+  earliest MitoPark readout, so a cluster's kinematic profile is also a measurement.
+- **By transitions (when it happens).** Berman 2016 (PNAS 113:11943, verified): an information bottleneck on the
+  transition matrix that predicts behaviour τ steps ahead groups 117 behaviours for K = 2–25. The partitions are tree-like
+  ("new clusters largely result from subdividing existing clusters"), and the groups come out "spatially contiguous in the
+  behavioral map", so transition groups are also kinematically similar. They don't choose a single K: Fig. 1 uses 6
+  clusters without justification. Wiltschko 2015 sorts modules by spectral clustering of the transition matrix (verified).
+  VAME groups motifs into "communities" on the transition graph (from memory, not verified).
+
+### 5.3 Data-driven resolution criteria
+
+None of these is parameter-free. Each swaps a hand-set resolution for a stated criterion, which can be fixed before
+looking at the outcome.
+
+| criterion | idea | source | what it would choose for us |
+|---|---|---|---|
+| stability under resampling | fit on two halves/subsamples, transfer labels, compare; choose K where agreement is highest relative to a random-labelling baseline | Ben-Hur et al. 2002 (PSB); Lange et al. 2004 (Neural Comput 16:1299) — verified at abstract level | K of the fine vocabulary |
+| persistence across scales + robustness | sweep a continuous resolution (Markov time) on a graph; keep partitions that stay optimal over a long range of the scale **and** are reproducible across optimiser runs (low variation of information) | Markov stability: Delvenne et al. 2010 (PNAS 107:12755); Lambiotte et al. 2014 (IEEE TNSE); Schaub et al. 2012 (PLoS ONE 7:e32210) — verified at abstract level | coarse groups of fine clusters, on a kinematic-similarity graph or on the transition graph; can return several robust levels |
+| timescale separation | eigen-spectrum of the transition matrix; an isolated slow eigenvalue marks a split into metastable groups, found by thresholding the slow eigenvector | Costa et al. 2024 (PNAS, *C. elegans*) — verified | coarse behavioural states from the HMM/cluster transition matrix |
+| density persistence | build the full density hierarchy; select the clusters with the most "excess of mass" (persistence) | HDBSCAN, Campello et al. 2013 (PAKDD) — verified from secondary sources | flat clusters directly; still needs `min_cluster_size` |
+
+Caveats from the sources: Costa 2024 is "mostly data-driven" but stops subdividing "for interpretability" (verified), and
+PCCA+ (Deuflhard & Weber 2004) assumes the user gives the number of metastable sets (verified from secondary sources).
+A data-driven method may also find **several** robust levels rather than one; the honest output is a hierarchy with
+its robust levels marked.
+
+### 5.4 Implications
+
+1. Choose resolution by a criterion fixed in advance (stability, persistence, timescale gap), **never** by maximising
+   session, arena or genotype discrimination. That would be circular, which Klaus 2017's preference choice partly was.
+2. Two-level design: a fine vocabulary (K by resampling stability) → coarse groups (Markov-stability or spectral
+   robust levels on the kinematic and transition graphs) → report usage and within-cluster kinematics at every robust
+   level.
+3. Validate with a K-vs-N saturation curve at fixed criterion; levelling off is evidence the vocabulary describes the
+   behaviour and not the recording length.
+
 ## Sources
 
 - Klaus et al. 2017 — https://ctn.zuckermaninstitute.columbia.edu/sites/default/files/content/Publications/2017/Klaus%2C%20The%20Spatiotemporal%20Organization%20of%20the%20Striatum%20Encodes%20Action%20Space.pdf
@@ -86,3 +160,14 @@ our IMU would be new and needs its own validation.
 - Leos-Barajas et al. 2017 — https://arxiv.org/pdf/1602.06466
 - Gellhaar et al. 2015, Genes Brain Behav (chronic L-DOPA in MitoPark mice; motor-decline timeline) — https://pmc.ncbi.nlm.nih.gov/articles/PMC4405092
 - Why new methods (BMC Biology 2019) — https://link.springer.com/doi/10.1186/s12915-019-0663-3
+- Wiltschko et al. 2015, Neuron 88:1121 — https://pmc.ncbi.nlm.nih.gov/articles/PMC4708087
+- Berman et al. 2014, J R Soc Interface 11:20140672 — https://pmc.ncbi.nlm.nih.gov/articles/PMC4233753
+- Berman, Bialek & Shaevitz 2016, PNAS 113:11943 — https://pmc.ncbi.nlm.nih.gov/articles/PMC5081631 ; https://arxiv.org/abs/1605.03626
+- Costa, Ahamed, Jordan & Stephens 2024, PNAS (doi 10.1073/pnas.2318805121) — https://pmc.ncbi.nlm.nih.gov/articles/PMC11317559/
+- Delvenne, Yaliraki & Barahona 2010, PNAS 107:12755 — https://pmc.ncbi.nlm.nih.gov/articles/PMC2919907
+- Lambiotte, Delvenne & Barahona 2014, IEEE TNSE — https://arxiv.org/abs/1502.04381
+- Schaub, Delvenne, Yaliraki & Barahona 2012, PLoS ONE 7:e32210 — https://pmc.ncbi.nlm.nih.gov/articles/PMC3288079
+- Ben-Hur, Elisseeff & Guyon 2002, Pacific Symposium on Biocomputing — https://modeldb.science/citations/82294
+- Lange, Roth, Braun & Buhmann 2004, Neural Comput 16:1299 (doi 10.1162/089976604773717621) — https://mlanthology.org/neco/2004/lange2004neco-stabilitybased
+- Campello, Moulavi & Sander 2013, PAKDD (LNAI 7819:160) — https://dm.cs.tu-dortmund.de/mlbits/cluster-density-hdbscan
+- Deuflhard & Weber 2004, Linear Algebra Appl 398:161 (PCCA+) — https://www.ipam.ucla.edu/abstract/?tid=3687
