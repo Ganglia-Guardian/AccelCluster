@@ -135,3 +135,36 @@ find comparably good optima that are different partitions: the likelihood surfac
 K=24. Restarts help (0.52 → ~0.7) but don't make the HMM as reproducible as exact AP (1.00). Options to test: fewer
 states, a consensus/merge across restarts, or full covariance on fewer PCA dimensions. The 30 min/part set will tell
 whether more data makes the optimum sharper.
+
+### dev30, 2026-11-02 — ranking set (7 parts × 30 min, 41,762 windows, 413 chunks; commit f36675c)
+
+Exact AP doesn't fit (≈90 GB extrapolated from 2.5 GB at 7k windows; vega has 30 GB), so the reference is
+sampled AP. The paired difference (`ac-compare`) is against ap_clara_scaled_2000_seed0.
+
+| run | K (eff) | fit s | RSS MB | bout ratio | η² speed | session acc [95% CI] | diff vs ref [95% CI] |
+|---|---|---|---|---|---|---|---|
+| ap_clara n=2000 seed 0 | 71 (60) | 38 | 496 | 1.22 | 0.023 | 0.426 [0.379, 0.471] | — |
+| ap_clara n=2000 seed 1 | 71 (58) | 43 | 496 | 1.22 | 0.022 | 0.417 [0.369, 0.460] | −0.010 [−0.060, +0.038] |
+| ap_clara n=5000 | 69 (59) | 248 | 1457 | 1.23 | 0.023 | 0.431 [0.388, 0.476] | +0.005 [−0.043, +0.050] |
+| hmm K12 κ100 ×4 init | 12 (7) | 77 | 393 | 2.67 | 0.013 | 0.317 [0.279, 0.362] | **−0.110 [−0.164, −0.057]** |
+| hmm K24 κ100 ×4 init | 24 (20) | 830 | 417 | 1.74 | 0.022 | 0.457 [0.412, 0.500] | +0.031 [−0.021, +0.083] |
+| hmm K24 κ100 ×4 init seed 1 | 24 (19) | 668 | 425 | 1.74 | 0.021 | 0.471 [0.429, 0.519] | +0.045 [−0.005, +0.098] |
+| hmm K24 κ0 ×4 init | 24 (20) | 966 | 420 | 1.73 | 0.021 | 0.436 [0.388, 0.481] | +0.010 [−0.043, +0.062] |
+| hmm K36 κ100 ×4 init | 36 (29) | 1945 | 399 | 1.57 | 0.025 | 0.464 [0.419, 0.510] | +0.038 [−0.019, +0.093] |
+
+Null p95 0.17–0.18 for all runs. The CI half-width is ~0.045 (mini5: ~0.10).
+
+Reproducibility: ap_clara seed 0 vs 1 ARI **0.35**; hmm K24 seed 0 vs 1 ARI **0.84** (NMI 0.89), up from 0.68–0.75 on
+mini5 with twice the restarts, so more data sharpens the HMM optimum. hmm K24 vs K36 ARI 0.51. No restart hit the
+500-iteration cap.
+
+Findings:
+1. The HMM at K ≥ 24 matches or slightly beats sampled AP on sensitivity, with 1/3 of the clusters. The +0.03–0.05
+   difference doesn't clear zero, but it is consistent across both seeds and K36. K12 is resolvably worse, so
+   granularity matters below about 20 states.
+2. The HMM partition is now much more reproducible than sampled AP (0.84 vs 0.35), and its bouts are longer
+   (1.74 vs 1.22 × shuffle).
+3. Stickiness κ=100 vs 0 does not change sensitivity resolvably (+0.02) or bout length (1.74 vs 1.73) at this
+   window size. The data's own temporal structure dominates the prior.
+4. Cost: HMM fits take 11–32 min vs <1 min for sampled AP; memory is lower (~0.4 GB). Fit time scales with K and
+   restarts. Full data (227k windows) needs measuring before it is scheduled on the lab machines.

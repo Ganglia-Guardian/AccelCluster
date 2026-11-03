@@ -50,6 +50,11 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
 - **Status:** MEASURED — **REJECTED as-is** (fails the "ARI vs exact ≈ seed ceiling" bar). Next candidate:
   sparse AP on a k-nearest-neighbour similarity graph (Frey & Dueck 2007 sparse formulation). It keeps every window
   as an exemplar candidate with memory O(N·k); to be benchmarked the same way.
+- **Evidence (dev30, 41,762 windows, 2026-11-02, `ac-bench --grid dev`):** with the scaled preference, K grows with
+  N: 26 on mini5 → 71 on dev30 (n = 2000) and 69 (n = 5000). The number of clusters therefore isn't a property of
+  the behaviour; it depends on how much data is pooled, which is a problem for comparing cohorts of different sizes.
+  Seed 0 vs 1 ARI = 0.35; draw stability 0.33–0.40. Session sensitivity is unaffected (0.43 / 0.42 / 0.43), so the
+  partition is unstable, but the usage information it carries is stable.
 
 ## DEV-004 — Fix: arena / connection arguments swapped
 - **MATLAB:** `VPAPPAxes(…, arena, connect, …)` is called as `VPAPPAxes(…, connect, arena, …)` from
