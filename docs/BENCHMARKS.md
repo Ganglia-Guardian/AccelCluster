@@ -8,7 +8,8 @@ recorded with the git commit. Human review answers the question the numbers can'
 | name | what | windows | built by |
 |---|---|---|---|
 | `mini5` | mouse 021125_20, 5 min from the middle of each of the 7 parts | 6,961 | `scripts/make_mini_dataset.py --minutes 5` |
-| `full` | mouse 021125_20, all parts | 227,606 (raw count) | — |
+| `dev30` | mouse 021125_20, 30 min from the middle of each part | 41,762 | `scripts/make_mini_dataset.py --minutes 30` |
+| `full` | mouse 021125_20, all parts (about 19 h) | 226,724 after cleaning (227,606 raw) | — |
 
 `mini5` is small enough for exact AP (dense, about 2.1 GB peak, about 100 s on vega), so every approximation can be
 compared against the exact answer on it.
@@ -168,3 +169,36 @@ Findings:
    window size. The data's own temporal structure dominates the prior.
 4. Cost: HMM fits take 11–32 min vs <1 min for sampled AP; memory is lower (~0.4 GB). Fit time scales with K and
    restarts. Full data (227k windows) needs measuring before it is scheduled on the lab machines.
+
+### full, 2026-11-03 — scale-up (7 parts, about 19 h, 226,724 windows, 2,276 chunks; commit ec1d3cd)
+
+Run overnight on vega, nothing else running (`~/ac-out/overnight-full.sh`). Decode 12 s (1.66 GB RSS), windows 11 s
+(2.08 GB). Paired difference against ap_clara_scaled_2000.
+
+| run | K (eff) | fit s | RSS MB | bout ratio | η² speed (null p99) | JS ratio | session acc [95% CI] | diff vs ref [95% CI] |
+|---|---|---|---|---|---|---|---|---|
+| ap_clara n=2000 | 230 (180) | 85 | 764 | 1.16 | 0.024 (0.001) | 1.04 | 0.332 [0.310, 0.352] | — |
+| hmm K24 κ100 ×4 init seed 0 | 24 (20) | 3612 | 970 | 1.83 | 0.021 (0.0002) | 1.08 | 0.319 [0.299, 0.340] | −0.014 [−0.039, +0.011] |
+| hmm K24 κ100 ×4 init seed 1 | 24 (19) | 4551 | 972 | 1.81 | 0.019 (0.0002) | 1.07 | 0.296 [0.276, 0.316] | **−0.037 [−0.061, −0.011]** |
+
+Null p95 0.15–0.16. No HMM restart hit the 500-iteration cap (best runs: 173 and 294 iterations).
+
+Scaling (dev30 → full, 5.4× the windows):
+
+| | dev30 | full | ratio |
+|---|---|---|---|
+| ap_clara n=2000 fit s / RSS MB / K | 38 / 496 / 71 | 85 / 764 / 230 | 2.2× / 1.5× / 3.2× |
+| hmm K24 ×4 fit s / RSS MB | 668–830 / 417–425 | 3612–4551 / 970–972 | about 5.5× / 2.3× |
+| hmm K24 seed 0 vs 1 ARI (NMI) | 0.84 (0.89) | **0.61 (0.80)** | |
+
+Findings:
+1. The HMM's lead on dev30 doesn't hold on full data. Seed 0 is level with sampled AP, seed 1 is resolvably worse. Sampled
+   AP has ~10× as many clusters here (230 vs 24), so this isn't a comparison at matched granularity.
+2. Session accuracy drops for every method (0.30–0.33 vs 0.42–0.47 on dev30). Whole sessions are harder to tell
+   apart than their middle 30 minutes, plausibly because behaviour drifts within multi-hour sessions (e.g. rest
+   periods); not tested yet.
+3. HMM reproducibility *falls* with more data at fixed K (0.84 → 0.61), the opposite of mini5 → dev30. At K24 the
+   full data admit several near-equivalent partitions; K should be chosen by stability (SPEC, "Resolution
+   selection"), not fixed.
+4. Sampled AP's K keeps growing with N (26 → 71 → 230; DEV-003). Cost: HMM fit time is linear in N (about 1 h for
+   K24 ×4 on 19 h of data), memory under 1 GB; sampled AP stays under 1.5 min.

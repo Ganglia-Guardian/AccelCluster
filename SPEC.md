@@ -1,6 +1,6 @@
 # AccelCluster Python pipeline — SPEC
 
-Status: **ACTIVE** (approved 2026-11-02). Branch `python-pipeline`. Background: `docs/LITERATURE.md`.
+Status: **ACTIVE** (approved 2026-11-02). Branch `mk-main`. Background: `docs/LITERATURE.md`.
 
 ## Goal
 
@@ -115,3 +115,29 @@ Every adoption or rejection goes into `docs/DEVIATIONS.md` with its evidence.
 **Candidate order:** 0 AP exact (baseline) → 1 scalable exemplar clustering (k-medoids / sparse-kNN AP) →
 2 sticky HMM on window features → 3 AR-HMM on raw IMU (MoSeq-style) → 4 UMAP + HDBSCAN + classifier
 (B-SOiD-style) → 5 add video features to the best → 6 deep sequence model (VAME-style) only if 2–5 plateau.
+
+## Resolution selection (approved 2026-11-03)
+
+Goal: choose the number of clusters and their grouping by criteria fixed in advance, not by hand and never by the
+sensitivity outcome (which would be circular). Background: `docs/LITERATURE.md` §5. Evidence that it's needed:
+sampled AP's K grows with N (26 → 71 → 230), and HMM K24 seed ARI falls from 0.84 (dev30) to 0.61 (full).
+
+**A. Fine vocabulary: split-half stability (Lange et al. 2004).** Cut every part into consecutive 5-min blocks
+and give alternating blocks to halves A and B (interleaved, so slow within-session drift is in both halves). Fit the
+method on A and on B separately, label **all** windows with both models, and compute ARI on the 0.3 s grid.
+Repeat with 3 seeds (the block phase alternates with the seed). Sweep K. Rule: **K\* = the largest K whose mean ARI is
+within one standard error of the best K** (the finest vocabulary that is as reproducible as the most reproducible
+one; Breiman's 1-SE rule). The full stability-vs-K curve is always reported, because local maxima mark other levels.
+
+**B. Coarse levels: Markov stability on the K\* states (Delvenne 2010; Schaub 2012).** Two graphs over the states:
+- kinematic: W_ij = Σ_t r_t(i) r_t(j), where r_t is the emission-only responsibility of window t (states that
+  explain the same windows are kinematically close; no kernel width to choose);
+- transition: symmetrised counts of state changes on the 0.3 s grid (self-transitions excluded).
+For each graph: continuous-time Markov stability over a log-spaced Markov time sweep, optimised by Louvain with 50
+random restarts per time. Robust levels = local minima of the variation of information (VI) between restarts,
+with ≥ 2 and < K\* groups. Report every robust level (it can be more than one).
+
+**C. Saturation check.** Run A on nested subsamples (fractions of blocks) up to the full data. K\* levelling off as N
+grows is the evidence that the vocabulary describes behaviour, not recording length.
+
+Outputs: `ac-stability` (A, C) and `ac-groups` (B) as wheel entry points; results logged in `docs/BENCHMARKS.md`.
