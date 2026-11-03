@@ -3,13 +3,14 @@
     ac-cluster --out <dir> --config '{"method": "ap_exact", "pref_scale": 1, "tag": "ap_exact_p1"}'
     ac-bench   --out <dir> --grid baseline [--reference ap_exact_p1]   # appends rows to <dir>/bench/results.jsonl
 
-A run writes <out>/clusters/<tag>/: frame_labels.parquet, metrics.json.
+A run writes <out>/clusters/<tag>/: frame_labels.parquet, model.pkl, metrics.json.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import pickle
 import resource
 import subprocess
 import sys
@@ -97,6 +98,7 @@ def run(out: Path, cfg: dict, reference: str | None = None) -> dict:
     d = out / "clusters" / cfg["tag"]
     d.mkdir(parents=True, exist_ok=True)
     save_frames(d / "frame_labels.parquet", frames)
+    (d / "model.pkl").write_bytes(pickle.dumps(m))  # for labelling other data and for ac-groups
     met = evaluate(ds, frames, seed=seed)
     ref_path = out / "clusters" / str(reference) / "frame_labels.parquet"
     if reference and reference != cfg["tag"] and ref_path.exists():

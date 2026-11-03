@@ -3,10 +3,12 @@
     m = make_method(config)         # config["method"] selects the class
     m.fit(dataset, seed)            # learn a shared vocabulary from (a sample of) all parts
     frames = m.label(dataset)       # {part_id: int labels per video frame, 0 = unlabelled}
+    w = m.window_labels(dataset)    # int label per window (1..K), aligned with dataset.windows
 
 ``label`` must work on a dataset the method was not fitted on (held-out animals/sessions),
 so every method keeps an explicit model (exemplars, HMM parameters, classifier, ...).
-Add a method: subclass ``Method``, register it in ``METHODS``.
+Add a method: subclass ``Method``, implement ``fit`` and ``window_labels`` (or ``label`` for methods with their
+own time grid), register it in ``METHODS``.
 """
 
 from __future__ import annotations
@@ -30,8 +32,12 @@ class Method:
     def fit(self, ds: Dataset, seed: int = 0) -> None:
         raise NotImplementedError
 
-    def label(self, ds: Dataset) -> dict[str, np.ndarray]:
+    def window_labels(self, ds: Dataset) -> np.ndarray:
+        """Int label 1..K per window, rows aligned with ``ds.windows``."""
         raise NotImplementedError
+
+    def label(self, ds: Dataset) -> dict[str, np.ndarray]:
+        return ds.windows_to_frames(self.window_labels(ds))
 
 
 class _ExemplarMethod(Method):
@@ -39,9 +45,9 @@ class _ExemplarMethod(Method):
 
     exemplar_cdf: np.ndarray
 
-    def label(self, ds: Dataset) -> dict[str, np.ndarray]:
+    def window_labels(self, ds: Dataset) -> np.ndarray:
         lab, _ = assign(ds.window_cdf, self.exemplar_cdf)
-        return ds.windows_to_frames(lab + 1)
+        return lab + 1
 
 
 class APExact(_ExemplarMethod):
@@ -128,13 +134,31 @@ class HMMWindows(Method):
                      "restart_logliks": [round(x[0], 1) for x in runs],
                      "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs)}
 
-    def label(self, ds: Dataset) -> dict[str, np.ndarray]:
+    def window_labels(self, ds: Dataset) -> np.ndarray:
         Z = self.pca.transform(self.scaler.transform(self._features(ds)))
         order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
                            kind="stable")
         states = np.empty(len(Z), dtype=np.int64)
         states[order] = self.hmm.predict(Z[order], self._lengths(ds))
-        return ds.windows_to_frames(states + 1)
+        return states + 1
+
+    def responsibilities(self, ds: Dataset, chunk: int = 20_000) -> np.ndarray:
+        """Emission-only state posteriors per window (no transitions): p(state | window) ∝ π_k N(z | μ_k, Σ_k),
+        with π the stationary distribution of the transition matrix. Rows aligned with ``ds.windows``."""
+        Z = self.pca.transform(self.scaler.transform(self._features(ds)))
+        h = self.hmm
+        mu, var = h.means_, np.diagonal(h.covars_, axis1=1, axis2=2)
+        evals, evecs = np.linalg.eig(h.transmat_.T)
+        pi = np.abs(np.real(evecs[:, np.argmax(np.real(evals))]))
+        log_prior = np.log(pi / pi.sum() + 1e-300) - 0.5 * np.log(2 * np.pi * var).sum(1)
+        out = np.empty((len(Z), len(mu)))
+        for i in range(0, len(Z), chunk):
+            z = Z[i:i + chunk]
+            ll = log_prior - 0.5 * (((z[:, None, :] - mu[None]) ** 2) / var[None]).sum(-1)
+            ll -= ll.max(1, keepdims=True)
+            r = np.exp(ll)
+            out[i:i + chunk] = r / r.sum(1, keepdims=True)
+        return out
 
 
 METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, HMMWindows)}

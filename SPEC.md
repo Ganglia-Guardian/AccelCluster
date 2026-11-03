@@ -133,9 +133,13 @@ one; Breiman's 1-SE rule). The full stability-vs-K curve is always reported, bec
 - kinematic: W_ij = Σ_t r_t(i) r_t(j), where r_t is the emission-only responsibility of window t (states that
   explain the same windows are kinematically close; no kernel width to choose);
 - transition: symmetrised counts of state changes on the 0.3 s grid (self-transitions excluded).
-For each graph: continuous-time Markov stability over a log-spaced Markov time sweep, optimised by Louvain with 50
-random restarts per time. Robust levels = local minima of the variation of information (VI) between restarts,
-with ≥ 2 and < K\* groups. Report every robust level (it can be more than one).
+For each graph: continuous-time Markov stability over a log-spaced Markov time sweep, optimised by Louvain with 20
+random restarts per time. Robustness = variation of information (VI) between the optimal partition of the
+pooled graph and those of 50 block-bootstrap graphs (30 s chunks resampled with replacement). On a few dozen nodes
+Louvain is deterministic, so VI between restarts is 0 everywhere and can't discriminate (measured on mini5); the
+bootstrap asks whether a grouping belongs to the data rather than to this sample. The scan is cut into plateaus of one
+optimal partition. Robust level = a plateau spanning ≥ 2 consecutive Markov times whose lowest bootstrap VI is a local
+minimum among plateaus, with ≥ 2 and < K\* groups. Report every robust level (there can be more than one).
 
 **C. Saturation check.** Run A on nested subsamples (fractions of blocks) up to the full data. K\* levelling off as N
 grows is the evidence that the vocabulary describes behaviour, not recording length.
