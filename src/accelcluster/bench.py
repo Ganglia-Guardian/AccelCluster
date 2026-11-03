@@ -45,6 +45,18 @@ GRIDS: dict[str, list[dict]] = {
         *({"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 8, "n_iter": 500, "seed": s,
            "tag": f"hmm_k24_init8_seed{s}"} for s in (0, 1, 2)),
     ],
+    # ranking set (dev30, ~42k windows): exact AP does not fit in memory, so sampled AP is the baseline
+    "dev": [
+        *({"method": "ap_clara", "n_sample": 2000, "preference": "scaled", "seed": s,
+           "tag": f"ap_clara_scaled_2000_seed{s}"} for s in (0, 1)),
+        {"method": "ap_clara", "n_sample": 5000, "preference": "scaled", "tag": "ap_clara_scaled_5000"},
+        *({"method": "hmm_windows", "n_states": k, "kappa": 100.0, "n_init": 4, "n_iter": 500,
+           "tag": f"hmm_k{k}_init4"} for k in (12, 24, 36)),
+        {"method": "hmm_windows", "n_states": 24, "kappa": 0.0, "n_init": 4, "n_iter": 500,
+         "tag": "hmm_k24_kappa0_init4"},
+        {"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 4, "n_iter": 500, "seed": 1,
+         "tag": "hmm_k24_init4_seed1"},
+    ],
 }
 
 
