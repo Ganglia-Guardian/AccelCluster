@@ -250,3 +250,14 @@ Findings:
 5. The transition scan returns to K singletons at t ≳ 10²: B(t) → 0 there and Louvain stops at singletons (numerical
    floor; excluded by the < K rule). The kinematic scan doesn't reach 2 groups by t = 10³ (heavy self-loops); extend
    the range for that graph.
+
+**A+B. Level stability** (`ac-level-stability`, SPEC amendment 2026-11-03; commit 08b75f1; the 54 half-models of A,
+grouped without bootstrap; ARI between halves per group count n, pooled over K and seeds):
+
+| graph | best n (ARI ± SE, pairs) | n\* (1-SE, ≥ 3 pairs) | per-K best n, K = 12 / 16 / 20 / 24 / 32 / 40 / 48 / 64 |
+|---|---|---|---|
+| kinematic | 10 (0.78 ± 0.04, 12) | 13 (0.76 ± 0.03, 7) | 8 / 8 / 7 / 9 / 10 / 4 / 10 / 7 |
+| transition | 3 (0.72 ± 0.03, 24) | 3 | 2 / 3 / 3 / 3 / 4 / 4 / 4 / 4 |
+
+Fine-state ARI for comparison: 0.50–0.66. The most reproducible levels (~8–13 kinematic groups, 3–4 transition
+groups) are nearly invariant to the fine K, and more reproducible than any fine vocabulary. Run time 28 s.
