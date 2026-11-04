@@ -202,3 +202,51 @@ Findings:
    selection"), not fixed.
 4. Sampled AP's K keeps growing with N (26 → 71 → 230; DEV-003). Cost: HMM fit time is linear in N (about 1 h for
    K24 ×4 on 19 h of data), memory under 1 GB; sampled AP stays under 1.5 min.
+
+### dev30, 2026-11-03 — resolution selection (SPEC "Resolution selection"; commit b2fc210)
+
+**A. Split-half stability** (`ac-stability`, hmm_windows κ100 ×4 init, 500 iter; interleaved 5-min blocks, ~20.9k
+windows per half; 3 seeds; 10 fits in parallel, so fit times are not benchmarks; 2 h 30 min wall, 0.55 GB peak RSS
+per worker):
+
+| K | 8 | 12 | 16 | 20 | 24 | 32 | 40 | 48 | 64 |
+|---|---|---|---|---|---|---|---|---|---|
+| ARI A vs B, mean ± SE | **0.66 ± 0.07** | 0.56 ± 0.09 | 0.61 ± 0.03 | 0.51 ± 0.01 | 0.58 ± 0.02 | 0.58 ± 0.02 | 0.50 ± 0.01 | 0.50 ± 0.03 | 0.50 ± 0.01 |
+| per seed | 0.71 / 0.52 / 0.75 | 0.71 / 0.38 / 0.60 | 0.55 / 0.66 / 0.62 | 0.54 / 0.50 / 0.51 | 0.58 / 0.62 / 0.53 | 0.59 / 0.60 / 0.53 | 0.49 / 0.49 / 0.51 | 0.55 / 0.46 / 0.50 | 0.51 / 0.49 / 0.50 |
+
+1-SE rule → **K\* = 16** (best K = 8). The curve is shallow: K16–32 can't be told apart, and stability drops to ~0.50
+from K40. Seed variance at K ≤ 12 is large (EM optima), so with 3 seeds the choice of 16 over 24/32 is fragile.
+4 of the 108 restarts (K48, K64) hit the iteration cap.
+
+**B. Markov-stability grouping** (`ac-groups --evaluate`; 51 Markov times 10⁻²–10³, 20 restarts, 50 bootstraps) on
+full-dev30 fits at K16 (K\*) and K24. Session accuracy is reported, never used for selection (null p95 0.15–0.17).
+
+| run | fine session acc | transition-graph levels (groups: acc) | kinematic-graph levels (groups: acc) |
+|---|---|---|---|
+| hmm K16 | 0.37 | 15, 14, 13, 10: 0.34–0.38; 5: 0.22; 3: 0.21; **2: 0.20** (plateau 15 of 51 times) | 10: 0.28; 8: 0.25; 4: 0.17 |
+| hmm K24 | 0.46 | 21: 0.46; 5: 0.24; 3: 0.23; **2: 0.19** (plateau 16) | 19: 0.36; **12: 0.32** (plateau 5); 9: 0.30; 6: 0.23; 5: 0.23; 4: 0.22 |
+
+Cross-check: two independent fits (K16 and K24) labelling the same windows, ARI after grouping (post hoc, not
+used for selection):
+
+| level | ARI K16 vs K24 |
+|---|---|
+| fine states (16 vs 24) | 0.54 |
+| transition 2 / 3 / 5 groups | 0.76 / **0.81** / 0.67 |
+| kinematic 10 vs 12 / 8 vs 9 / 4 vs 4 groups | 0.77 / **0.86** / 0.59 |
+
+Findings:
+1. **Intermediate levels reproduce across models better than the fine states.** About 8–12 kinematic groups and 3
+   transition groups reach ARI 0.77–0.86 between independently fitted K16 and K24 models, vs 0.54 for the fine
+   states. The data support a mid-level vocabulary of ~8–12 behaviours more firmly than any fine K.
+2. The 2-group transition split is slow vs fast states (median centroid speed 12.7 vs 23.3 px/s at K16;
+   13.2 vs 20.0 at K24). The 4-group kinematic level is degenerate (one group has 73–84% of windows, one <1%).
+3. The bootstrap VI is ~0 for most transition-graph plateaus (413 chunks make every bootstrap graph close to the
+   pooled one), so the robust-level rule passes too many levels (7 at K16). Plateau length and cross-model agreement
+   discriminate; bootstrap VI mostly doesn't at this data size.
+4. Coarse levels lose session information (2–5 groups: 0.19–0.24; 8–12 kinematic groups: 0.25–0.32; fine: 0.37–0.46),
+   as expected from fewer usage dimensions. Kinematics *within* groups (Berezhnoi 2025) are the readout to add
+   at coarse levels.
+5. The transition scan returns to K singletons at t ≳ 10²: B(t) → 0 there and Louvain stops at singletons (numerical
+   floor; excluded by the < K rule). The kinematic scan doesn't reach 2 groups by t = 10³ (heavy self-loops); extend
+   the range for that graph.
