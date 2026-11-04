@@ -261,3 +261,19 @@ grouped without bootstrap; ARI between halves per group count n, pooled over K a
 
 Fine-state ARI for comparison: 0.50–0.66. The most reproducible levels (~8–13 kinematic groups, 3–4 transition
 groups) are nearly invariant to the fine K, and more reproducible than any fine vocabulary. Run time 28 s.
+
+### full, 2026-11-04 — saturation (SPEC "Resolution selection" C; commit 08b75f1)
+
+`ac-stability` (hmm_windows κ100 ×4 init; K 8–48, 3 seeds) + `ac-level-stability` + `scripts/fine_clusters.py` on
+nested fractions of the full data (blocks in a fixed random order). 10 fits in parallel; 1.27 GB peak RSS per worker.
+
+| fraction (windows) | wall | fine ARI K 8 / 16 / 24 / 32 / 48 | K\* | kinematic n\* (best, ARI ± SE) | transition best n | stable states (J ≥ 0.75) K16 / K48 |
+|---|---|---|---|---|---|---|
+| 0.125 (28k) | 0:43 | 0.63 / 0.49 / 0.45 / 0.46 / 0.42 | 8 | 9 (8, 0.78 ± 0.03) | 2 | 4.3 / 2.3 |
+| 0.25 (57k) | 1:29 | 0.53 / 0.56 / 0.57 / 0.52 / 0.52 | 24 | 12 (11, 0.77 ± 0.04) | 3 | 7.7 / 5.7 |
+| 0.5 (113k) | 3:26 | 0.62 / 0.57 / 0.53 / 0.54 / 0.52 | 8 | 11 (11, 0.79 ± 0.03) | 2 | 8.7 / 8.7 |
+| 1 (227k) | 6:07 | 0.69 / 0.75 / 0.69 / 0.59 / 0.57 | 16 | 11 (11, 0.87 ± 0.02) | 2 | 13.0 / 14.7 |
+
+The kinematic level saturates at ~11 groups; K\* doesn't settle; reproducible fine states keep growing with N.
+Details and caveats: LABNOTES iteration 3, C.
+

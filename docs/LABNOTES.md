@@ -114,11 +114,42 @@ K\* = 16 (1-SE). Shallow curve; K16–32 indistinguishable; large seed variance 
 - Caveats: one mouse; dev30 only; per-n pair counts vary (n not found in every model); the kinematic level has
   low-count noise above n ≈ 14.
 
-### C — saturation (running, started 2026-11-03 19:23, `~/ac-out/saturation.sh`, log `~/ac-out/saturation.log`)
+### C — saturation (2026-11-03 19:23 → 11-04 07:12, `~/ac-out/saturation.sh`, log `~/ac-out/saturation.log`)
 - Method: A + A+B on nested fractions 0.125 / 0.25 / 0.5 / 1 of full (blocks in a fixed random order); K ∈
   {8, 16, 24, 32, 48}, 3 seeds; commit 08b75f1. Estimate ~14 h.
 - Question: do K\*, kinematic n\* and transition n\* level off as N grows (28k → 227k windows)?
-- Results: _pending_.
+- Results (full data; windows per fraction ≈ 28k / 57k / 113k / 227k, half that per half; wall 0.7 / 1.5 / 3.4 /
+  6.1 h at 10 workers). Fine ARI = split-half ARI per K, mean of 3 seeds. Stable states = states with best-match
+  Jaccard ≥ 0.75 (`scripts/fine_clusters.py`, mean over 3 pairs; ≥ 0.6 in brackets).
+
+  | fraction | fine ARI K 8 / 16 / 24 / 32 / 48 | K\* | kinematic best n (ARI ± SE) | kin. n\* | transition best n | trans. n\* |
+  |---|---|---|---|---|---|---|
+  | 0.125 | 0.63 / 0.49 / 0.45 / 0.46 / 0.42 | 8 | 8 (0.78 ± 0.03) | 9 | 2 (0.80) | 2 |
+  | 0.25 | 0.53 / 0.56 / 0.57 / 0.52 / 0.52 | 24 | 11 (0.77 ± 0.04) | 12 | 3 (0.69) | 3 |
+  | 0.5 | 0.62 / 0.57 / 0.53 / 0.54 / 0.52 | 8 | 11 (0.79 ± 0.03) | 11 | 2 (0.74) | 2 |
+  | 1 | 0.69 / **0.75** / 0.69 / 0.59 / 0.57 | 16 | **11 (0.87 ± 0.02)** | 11 | 2 (0.78) | 12 |
+
+  | fraction | stable states K 8 / 16 / 24 / 32 / 48 | share of windows in stable states, K16 / K48 |
+  |---|---|---|
+  | 0.125 | 1.7 / 4.3 / 4.7 / 4.0 / 2.3 (≤ 8.7) | 0.19 / 0.05 |
+  | 0.25 | 2.0 / 7.7 / 7.3 / 7.3 / 5.7 (≤ 16.0) | 0.31 / 0.11 |
+  | 0.5 | 3.3 / 8.7 / 7.7 / 7.7 / 8.7 (≤ 17.7) | 0.31 / 0.13 |
+  | 1 | 2.7 / 13.0 / 13.7 / 14.3 / 14.7 (≤ 24.7) | 0.67 / 0.25 |
+
+- Findings:
+  1. **Kinematic level saturates at n ≈ 11** from 57k windows on (9 → 12 → 11 → 11), and its stability rises with N
+     (0.78 → 0.87). This is the most reproducible structure found so far, and matches dev30 (best 10, n\* 13).
+  2. **K\* by 1-SE doesn't settle** (8, 24, 8, 16): the fine-K curve is shallow and seed-noisy at every N. Not usable
+     as a sole selector; supports the two-level output.
+  3. **The number of reproducible fine states keeps growing with N** (≈ 4 → 8 → 9 → 14 at K ≥ 16; ≥ 0.6: up to 25 at
+     K48) and is not yet saturated at 19 h of one mouse. Granularity finer than ~11 is data-limited, not absent:
+     more recordings should buy more stable fine states (relevant to the axis-specific goal, iteration 4b).
+  4. Transition level: 2–3 groups (slow vs fast) at every N. Full-data n\* = 12 is a 1-SE artefact (best n = 2 has
+     SE 0.07, so the band reaches 0.71); the per-K winner is 2 for K 16–32. Rule tweak to consider: SE floor or
+     require n\* to win in ≥ half of the K values.
+  5. At full data K16 is both the fine-ARI peak and the K with most windows in stable states (0.67).
+- Caveats: one mouse; halves share sessions (blocks interleave within recordings), so this is within-animal
+  reproducibility, not generalisation; 3 seeds.
 
 ## Iteration 4 — front end: preprocessing and features (opened 2026-11-03)
 
@@ -270,7 +301,7 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
 
 ## Open
 - Force-push of the rewritten history (user).
-- If levels are stable across N: adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
+- Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
