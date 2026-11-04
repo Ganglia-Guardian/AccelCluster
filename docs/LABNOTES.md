@@ -120,9 +120,57 @@ K\* = 16 (1-SE). Shallow curve; K16–32 indistinguishable; large seed variance 
 - Question: do K\*, kinematic n\* and transition n\* level off as N grows (28k → 227k windows)?
 - Results: _pending_.
 
+## Iteration 4 — front end: preprocessing and features (opened 2026-11-03)
+
+Question (user): does the pre-clustering processing make sense, can it extract more signal, and are body-axis
+features the best basis for clustering?
+
+### Current chain (features.py, MATLAB processData + findFeaturesWireless3DArena)
+scale → 7-pt median (35 ms) on every axis → gravity/body split by 1st-order 0.5 Hz high-pass (filtfilt) → features
+−x_GA (pitch), **raw** −z acc, −gyro z, log‖BA‖ → 0.3 s window histograms, fixed edges from hardHistNew.mat
+(11/11/6/2 bins). Not used: gyro x/y, acc y (except inside ‖BA‖), magnetometer; no within-window order, no spectra.
+
+### Diagnostics D1 (`scripts/feature_audit.py`, dev30; spectra etc. on one part per arena)
+- **Bin use (41,762 windows):**
+
+  | feature | bins | bins < 1% mass | pooled entropy / max (bits) | windows entirely in one bin |
+  |---|---|---|---|---|
+  | −x_GA pitch | 11 | 5 | 2.05 / 3.46 | 78% |
+  | −z raw | 11 | 2 | 3.06 / 3.46 | 7% |
+  | −gyro z | 6 | 0 | 2.39 / 2.58 | 1% |
+  | log‖BA‖ | 2 | 0 | 0.37 / 1.00 | 70% |
+
+  Pitch: 51% of mass in one bin (values live in 0.6–1.0, edges span −1…1). Movement: threshold log = −3
+  (0.05 g) puts 93% of samples in the "moving" bin; median log‖BA‖ = −1.1 to −1.6 → ~a constant.
+  So 2 of 4 features carry little information as binned.
+- **Unused rotation axes are the largest:** gyro SD (dps) x / y / z = 77–110 / 127–223 / 85–126. Pitch rate (gyro y)
+  is discarded although it has more variance than the yaw rate that is used.
+- **−z raw is mostly gravity:** 54–80% of its variance is in the low-pass (posture) part, so it mixes roll/pitch
+  posture with vertical dynamics.
+- **Median filter removes arena-dependent power:** acc variance removed 1–6% (restricted, open) vs 10–22% (3D
+  arenas). 3D arenas also have 7–17% of acc-x power at 40–100 Hz (restricted: 2%). Unknown whether this is behaviour
+  (climbing impacts) or mechanical noise (arena vibration); either way it differs by arena → a confound for arena
+  comparisons.
+- **Gravity split is not the weak point:** 1st-order 0.5 Hz GA correlates 0.96–0.99 with a 2 s moving average;
+  ‖GA‖ median 0.95–0.97 g (systematically < 1 g: calibration or leakage, unchecked).
+
+### Proposed experiments (not yet approved; after the saturation run frees vega)
+Same evaluation for every variant, on dev30, confirmed on full-minus-dev30 to limit selection bias:
+level stability (A+B), session acc + CI vs current, centroid-speed η², bout ratio; video review for the best 1–2.
+- F1 data-adapted bins: quantile edges per feature (fixed once on pooled training data), same features.
+- F2 full IMU: + gyro x, y; z split into gravity and dynamic parts; pitch and roll angles from the gravity vector
+  (invariant to device yaw on the animal); continuous VeDBA instead of a 2-bin flag.
+- F3 rhythm: band powers of BA and gyro (e.g. 2–5, 5–10, 10–20, 20–40 Hz) over a centred 1 s context.
+- F4 filters: median 7 / 3 / none; high-pass 1st-order 0.5 Hz vs higher order; check the 40–100 Hz content
+  (narrow peaks → mechanical; correlation with video speed → behaviour).
+- F5 representation: per-window summary statistics (mean, SD, quantiles) fed straight to the HMM vs histograms.
+- Cohort note: axis-specific features assume identical device mounting across animals; orientation-invariant
+  features (F2) or per-animal calibration will be needed for cohort comparisons.
+
 ## Open
 - Force-push of the rewritten history (user).
 - If levels are stable across N: adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
+- Iteration 4 plan (F1–F5) awaiting approval.
