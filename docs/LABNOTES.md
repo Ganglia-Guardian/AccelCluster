@@ -211,10 +211,48 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
   vertical clusters → mixed models (genotype × age, animal random effect) → earliest age at which leave-animal-out
   classification beats chance, compared with standard measures (open-field distance, rotarod).
 
+## Iteration 4c — device axes vs body axes (2026-11-03)
+
+### What the MATLAB code says
+- `processData.m`: acc y negated ("correct the orientation", Zirong 2019-05-18); **gyro y not negated**, so the
+  acc frame is left-handed relative to the gyro frame. Matters for anything combining acc and gyro.
+- Feature sets (code; comments are partly copy-pasted and contradict the code, e.g. "AP y-axis" over `x_GA`):
+
+  | variant | f1 (posture) | f2 | f3 (rotation) | comment says |
+  |---|---|---|---|---|
+  | WiredTJT (OF/SB) | x_GA | y | gyro y | x = AP, y = DV |
+  | WirelessTJT (OF/SB) | −x_GA | −z | −gyro z | x = AP ("positive is posterior"), z = DV ("positive is ventral"), gyro y "transformed to z axis on wireless" |
+  | Wireless3D | −x_GA | −z | −gyro z | same code as WirelessTJT |
+  | Wired3D | y_GA | z | gyro z | "AP y-axis", "DV x-axis" (inconsistent) |
+
+  Intended design (Klaus 2017 lineage): gravity along AP (pitch/rearing), DV acceleration, rotation about DV
+  (yaw; replaces video φ), log total BA.
+- `Pipeline4ZirongAxesShift.m` (Kaia 2025-04-24, "incomplete") calls `VPAPPAxes(…, connect, arena, …)` but the function
+  takes `(arena, connect)` (DEV-004). With the swap, wireless OF/restricted data would go through **Wired3D**
+  (y_GA, z, gyro z).
+- `rotMatrixcalibVP.m` (roll/pitch calibration from 10 s at a known position) exists but isn't called anywhere.
+
+### What the data say (dev30, all 7 parts; device frame, acc y not negated)
+- Mean gravity direction ĝ over all time: x −0.56…−0.83, y −0.09…+0.01, z −0.37…+0.18. Gravity lies in the
+  **x–z plane**, ~0 on y → **y is the lateral axis** and x–z is the sagittal plane. Gravity is mostly on **x**
+  (x tilted ~20–30° from vertical in the sagittal plane on average), so x is closest to DV, not AP.
+- Rotation about world vertical (ω·ĝ, yaw): power shared between gyro x (29–62%) and gyro z (22–57%); gyro y 8–23%.
+  Gyro y (largest SD) is rotation about the lateral axis = **pitch rate** (nodding, rearing).
+- Consequences for the current wireless features, if this holds:
+  f1 −x_GA ≈ cos(tilt from x-vertical): uprightness, falls with pitch *or* roll, not AP gravity;
+  f2 −z ≈ sagittal tilt (pitch) plus dynamics; f3 −gyro z = a mix of yaw and roll rate; pitch rate unused.
+- With the DEV-004 swap, OF/restricted wireless data got f1 = y_GA = lateral gravity (roll), ~0 most of the time.
+- Not yet checked: mounting site (head or back) and board orientation; rest detection was weak (dyn RMS < 0.03 g
+  caught 0–19% of windows). **Needs lab confirmation** (photo/diagram of the board on the animal).
+- Design consequence: the iteration-4 features F2 are built in a gravity-aligned frame (vertical vs horizontal
+  dynamics, yaw = ω·ĝ vs tilt rate), which doesn't depend on this mapping. Only the pitch/roll split needs the
+  sagittal plane (data: x–z).
+
 ## Open
 - Force-push of the rewritten history (user).
 - If levels are stable across N: adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
-- Iteration 4 plan (F1–F5) and 4b proposals awaiting approval.
+- Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
+- Axes: confirm board orientation and mounting site with the lab (iteration 4c).
