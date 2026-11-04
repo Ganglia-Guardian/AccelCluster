@@ -327,7 +327,6 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
   full-minus-dev30 before adopting anything; (d) session accuracy and η² for the variants.
 
 ## Open
-- Force-push of the rewritten history (user).
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
