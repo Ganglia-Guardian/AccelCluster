@@ -277,3 +277,15 @@ nested fractions of the full data (blocks in a fixed random order). 10 fits in p
 The kinematic level saturates at ~11 groups; K\* doesn't settle; reproducible fine states keep growing with N.
 Details and caveats: LABNOTES iteration 3, C.
 
+### dev30, 2026-11-04 — world-frame features (LABNOTES 4d; commit e0b4cca)
+
+`ac-windows --feature-set world` (8 features, 8 quantile bins each) ± `--medfilt none`; `ac-stability` K 8–64,
+3 seeds; `ac-level-stability`; `scripts/fine_clusters.py`. Wall 1:28 (world) / 1:14 (no median) at 10 workers;
+0.61 GB peak RSS per worker.
+
+| features | fine ARI K 8 / 16 / 24 / 32 / 48 / 64 | K\* | stable states K24 (windows) | kinematic best n (ARI) |
+|---|---|---|---|---|
+| legacy | 0.66 / 0.61 / 0.58 / 0.58 / 0.50 / 0.50 | 16 | 8.0 (25%) | 10 (0.78) |
+| world, median 7 | 0.54 / 0.66 / 0.67 / 0.61 / 0.55 / 0.53 | 24 | 8.3 (40%) | 23 (0.64, 3 pairs) |
+| world, no median | 0.44 / 0.63 / 0.71 / 0.63 / 0.58 / 0.51 | 24 | 11.0 (51%) | 23 (0.67, 3 pairs) |
+

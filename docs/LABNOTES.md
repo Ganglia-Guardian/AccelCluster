@@ -296,8 +296,35 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
 - Checks: legacy `hist.npy` and `windows.parquet` byte-identical to before on mini5. Smoke (mini5, HMM K24, 1 init,
   not resolvable on mini5): world session acc 0.43 (legacy 0.43), bout ratio 2.22 (legacy 1.71), η² speed 0.024
   (legacy 0.016–0.021).
-- Queued after the saturation run: dev30 split-half sweeps for world (median 7) and world (no median), K 8–64,
-  + level stability + clusterwise stability, against the existing legacy dev30 sweep.
+- dev30 comparison (`~/ac-out/queue-world.sh`, 2026-11-04 07:13–09:57; commit e0b4cca; HMM κ100 ×4 init, K 8–64,
+  3 seeds; same halves as the legacy sweep). Session accuracy, η² and bout ratio not run (need full-dev30 fits).
+
+  | | legacy | world (median 7) | world (no median) |
+  |---|---|---|---|
+  | fine ARI K 8 / 16 / 24 / 32 / 48 / 64 | 0.66 / 0.61 / 0.58 / 0.58 / 0.50 / 0.50 | 0.54 / 0.66 / 0.67 / 0.61 / 0.55 / 0.53 | 0.44 / 0.63 / **0.71** / 0.63 / 0.58 / 0.51 |
+  | K\* (1-SE) | 16 | 24 | 24 |
+  | states J ≥ 0.75, K 16 / 24 / 64 | 7.7 / 8.0 / 6.3 | 5.0 / 8.3 / 8.0 | 4.0 / **11.0** / 8.3 |
+  | states J ≥ 0.6, K 64 | 23.7 | 19.0 | 13.7 |
+  | windows in J ≥ 0.75 states, K24 | 25% | 40% | **51%** |
+  | kinematic level: best n (ARI, pairs) | **10 (0.78, 12)** | 23 (0.64, 3) | 23 (0.67, 3) |
+  | transition level: best n (ARI, pairs) | 3 (0.72, 24) | 13 (0.64, 6); 5 (0.62, 12) | 2 (0.68, 18) |
+  | K64 seed 0: states with vertical share > 1/3 (usage); of those J ≥ 0.6 | 15 (–); 6 | 8 (13.6%); 3 | 11 (15.7%); 1 |
+
+- Findings:
+  1. **Fine states around K24 are more reproducible with world features**, more so without the median filter
+     (ARI 0.58 → 0.67 → 0.71; stable states 8 → 11; 25% → 51% of windows in stable states). Differences at K24 are
+     larger than the seed SE (~0.02–0.03), but this is one dev30 sweep, and K24 was not pre-specified.
+  2. **The coarse kinematic hierarchy disappears**: no stable group count below ~20 (legacy: 10 groups at 0.78).
+     The world-state emissions don't form a nested cluster structure; mechanism not checked.
+  3. **No gain for vertical-dynamic states**: fewer such states at K64 and fewer reproducible ones (legacy 6, world
+     3, no-median 1). Vertical dynamics enter only as a quantile-binned a_vert histogram; rare vertical bouts get
+     few bins of their own.
+  4. Dropping the 7-point median filter doesn't hurt and slightly helps (and makes the features
+     orientation-invariant).
+- Decision: not adopted. F2 trades the stable ~10-group level for a cleaner K≈24 vocabulary and doesn't help the
+  vertical hypothesis. Candidate next steps (not run): (a) legacy features without median filter (isolates F4 from
+  F2); (b) F3 rhythm/band-power features of a_vert, which target vertical bouts directly; (c) confirm on
+  full-minus-dev30 before adopting anything; (d) session accuracy and η² for the variants.
 
 ## Open
 - Force-push of the rewritten history (user).
