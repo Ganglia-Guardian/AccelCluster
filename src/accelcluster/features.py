@@ -38,7 +38,7 @@ class ProcessingOptions:
     medfilt: Literal["zeropad", "legacy_shrink", "none"] = "zeropad"  # DEV-006; "none" for F4
     arena: Literal["3d", "of_sb"] = "3d"
     connection: Literal["wireless", "wired"] = "wireless"
-    feature_set: Literal["legacy", "world"] = "legacy"  # LABNOTES iteration 4 (F2)
+    feature_set: Literal["legacy", "world", "rhythm"] = "legacy"  # LABNOTES iteration 4 (F2; rhythm = F3)
     lateral_axis: int | None = None  # device axis nearest the body's lateral axis; None = axes.AXIS_MAPS[connection]
     world_bins: int = 8  # quantile bins per world feature
 
@@ -176,6 +176,31 @@ def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     w_pitch = (w * lat).sum(1)
     w_roll = (w * np.cross(g, lat)).sum(1)
     return np.column_stack([g, a_v, a_h, w_yaw, w_pitch, w_roll]).astype(np.float32)
+
+
+RHYTHM_BANDS = ((2.0, 5.0), (5.0, 10.0), (10.0, 20.0), (20.0, 40.0))  # Hz
+RHYTHM_CONTEXT_S = 1.0
+RHYTHM_NAMES = WORLD_NAMES + tuple(f"a_vert_{lo:g}_{hi:g}Hz" for lo, hi in RHYTHM_BANDS)
+
+
+def rhythm_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
+    """World features plus band power of vertical acceleration (LABNOTES iteration 4e, F3). (n, 12) float32.
+
+    Per band: a_vert band-passed (4th-order Butterworth, zero phase), then log10 RMS over a centred
+    RHYTHM_CONTEXT_S window. A 0.3 s window can't hold a 2–5 Hz cycle, so the context is longer than a window.
+    Orientation-invariant like a_vert.
+    """
+    from scipy.ndimage import uniform_filter1d
+
+    w = world_features(raw, opt)
+    a_v = w[:, 3].astype(np.float64)
+    n = int(RHYTHM_CONTEXT_S * FS)
+    bands = []
+    for lo, hi in RHYTHM_BANDS:
+        sos = signal.butter(4, [lo, hi], btype="bandpass", fs=FS, output="sos")
+        p = uniform_filter1d(signal.sosfiltfilt(sos, a_v) ** 2, size=n, mode="nearest")
+        bands.append(np.log10(np.sqrt(np.maximum(p, 0.0)) + 1e-6))
+    return np.column_stack([w, *bands]).astype(np.float32)
 
 
 def quantile_edges(feat: np.ndarray, n_bins: int, max_samples: int = 2_000_000, seed: int = 0) -> list[np.ndarray]:

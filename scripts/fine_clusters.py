@@ -1,7 +1,7 @@
 """Clusterwise stability of fine states and their vertical-kinematic profile (LABNOTES iteration 4b).
 
     uv run python scripts/fine_clusters.py --out ~/ac-out/dev30 --dir ~/ac-out/dev30/resolution/hmm/frac1_block300 \
-        [--profile n_states64_seed0]
+        [--profile n_states64_seed0] [--vertical-k 64]
 
 1. For every half-pair (A, B) of ac-stability: each state of A is matched to the state of B with the highest Jaccard
    index over windows (both models label the same windows), and vice versa. Per K: number of states with Jaccard
@@ -10,6 +10,8 @@
 2. For one model: per-state kinematics from the cleaned IMU, in a gravity-aligned frame (orientation-invariant):
    vertical dynamic acceleration a_v = BA · ĝ, horizontal |BA − a_v ĝ|, vertical share = E[a_v²] / E[|BA|²]
    (1/3 for isotropic motion), pitch = −ĝ_x (device x ≈ anterior-posterior), gyro SD per axis.
+3. ``--vertical-k K``: for every seed's half-model A at K, the number of reproducible vertical states
+   (vertical share > 1/3 and Jaccard >= 0.6), and their usage (LABNOTES iteration 4e selection rule).
 """
 
 from __future__ import annotations
@@ -70,6 +72,7 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--dir", type=Path, required=True)
     p.add_argument("--profile", default=None, help="half-model to profile, e.g. n_states64_seed0")
+    p.add_argument("--vertical-k", type=int, default=None, help="count reproducible vertical states at this K")
     a = p.parse_args()
     ds = Dataset(a.out)
     res: dict = {"per_K": {}}
@@ -90,18 +93,33 @@ def main() -> None:
     summary = {K: {k: float(np.mean([r[k] for r in rs])) for k in rs[0] if k not in ("pair", "K")}
                for K, rs in sorted(res["per_K"].items())}
     res["summary"] = summary
-    if a.profile:
-        lab = pickle.loads((a.dir / f"{a.profile}_A_levels.pkl").read_bytes())["labels"]
-        kin = window_kinematics(ds).assign(state=lab)
-        prof = kin[kin.state > 0].groupby("state").agg(
+    kin = window_kinematics(ds) if (a.profile or a.vertical_k) else None
+
+    def profile(model: str) -> pd.DataFrame:
+        lab = pickle.loads((a.dir / f"{model}_A_levels.pkl").read_bytes())["labels"]
+        k = kin.assign(state=lab)
+        prof = k[k.state > 0].groupby("state").agg(
             usage=("pitch", "size"), pitch=("pitch", "mean"), av2=("av2", "mean"), ah2=("ah2", "mean"),
             gyro_x_sd=("gyro_x_sd", "mean"), gyro_y_sd=("gyro_y_sd", "mean"), gyro_z_sd=("gyro_z_sd", "mean"))
         prof["usage"] = prof["usage"] / prof["usage"].sum()
         prof["vertical_share"] = prof["av2"] / (prof["av2"] + prof["ah2"])
         prof["dyn_rms_g"] = np.sqrt(prof["av2"] + prof["ah2"])
-        prof["jaccard"] = per_state[a.profile]
+        prof["jaccard"] = per_state[model]
+        return prof
+
+    if a.profile:
+        prof = profile(a.profile)
         res["profile"] = {"model": a.profile,
                           "states": prof.drop(columns=["av2", "ah2"]).round(3).reset_index().to_dict("records")}
+    if a.vertical_k:
+        per_seed = {}
+        for model in sorted(m for m in per_state if m.startswith(f"n_states{a.vertical_k}_")):
+            prof = profile(model)
+            v = prof[(prof.vertical_share > 1 / 3) & (prof.jaccard >= 0.6)]
+            per_seed[model] = {"n": len(v), "usage": round(float(v.usage.sum()), 4),
+                               "n_vertical_any": int((prof.vertical_share > 1 / 3).sum())}
+        res["vertical"] = {"K": a.vertical_k, "per_seed": per_seed,
+                           "mean_n": float(np.mean([r["n"] for r in per_seed.values()]))}
     print(json.dumps(res, indent=1, default=float))
 
 

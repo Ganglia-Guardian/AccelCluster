@@ -128,3 +128,29 @@ def test_connection_map_and_axis_maps():
     assert connection_of("other", m, "wireless") == "wireless"
     for am in AXIS_MAPS.values():  # each body axis on a distinct device axis
         assert sorted([am.ap[0], am.dv[0], am.lateral[0]]) == [0, 1, 2]
+
+
+def test_rhythm_features_pick_the_band_of_a_vertical_oscillation():
+    from accelcluster.features import FS, RHYTHM_NAMES, ProcessingOptions, rhythm_features
+
+    n = int(20 * FS)
+    tt = np.arange(n) / FS
+    acc = np.zeros((n, 3))
+    acc[:, 0] = -1.0 + 0.3 * np.sin(2 * np.pi * 7.0 * tt)  # gravity on -x, 7 Hz vertical oscillation
+    raw = np.zeros((n, 9))
+    raw[:, 0:3] = np.round(acc * 32768.0 / 4.0)
+    f = rhythm_features(raw, ProcessingOptions(medfilt="none"))
+    assert f.shape == (n, len(RHYTHM_NAMES))
+    mid = f[n // 4: 3 * n // 4, 8:].mean(0)
+    assert int(np.argmax(mid)) == 1  # 5-10 Hz band
+
+
+def test_overlaps_drops_windows_inside_the_other_span_only():
+    import pandas as pd
+
+    from accelcluster.stages import _overlaps
+
+    meta = pd.DataFrame({"part_id": ["a"] * 5 + ["b"], "t_start": [0.0, 1, 2, 3, 4, 0], "t_end": [0.5, 1.5, 2.5, 3.5,
+                                                                                                  4.5, 0.5]})
+    other = pd.DataFrame({"part_id": ["a", "a"], "t_start": [1.2, 2.0], "t_end": [2.2, 2.9]})
+    assert _overlaps(meta, other).tolist() == [False, True, True, False, False, False]

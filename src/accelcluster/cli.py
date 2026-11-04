@@ -30,7 +30,7 @@ def windows_main(argv: list[str] | None = None) -> None:
     p.add_argument("--medfilt", choices=["zeropad", "legacy_shrink", "none"], default="zeropad")
     p.add_argument("--arena", choices=["3d", "of_sb", "auto"], default="3d", help="legacy variant; auto = from name")
     p.add_argument("--connection", choices=["wireless", "wired"], default="wireless")
-    p.add_argument("--feature-set", choices=["legacy", "world"], default="legacy")
+    p.add_argument("--feature-set", choices=["legacy", "world", "rhythm"], default="legacy")
     p.add_argument("--connection-map", type=Path,
                    help='JSON {"regex on recording name": "wired"|"wireless"}; unmatched use --connection')
     p.add_argument("--lateral-axis", type=int, default=None,
@@ -38,6 +38,7 @@ def windows_main(argv: list[str] | None = None) -> None:
     p.add_argument("--world-bins", type=int, default=8)
     p.add_argument("--edges", type=Path, help="reuse bin edges from an edges.json (world)")
     p.add_argument("--decoded-from", type=Path, help="link decoded data from another output dir (feature variants)")
+    p.add_argument("--exclude-from", type=Path, help="drop windows overlapping that dir's windows (hold-out)")
     a = p.parse_args(argv)
     if a.decoded_from is not None:
         a.out.mkdir(parents=True, exist_ok=True)
@@ -51,7 +52,7 @@ def windows_main(argv: list[str] | None = None) -> None:
                             connection=a.connection, feature_set=a.feature_set, lateral_axis=a.lateral_axis,
                             world_bins=a.world_bins)
     meta = stages.run_windows(a.out, opt, edges_file=a.edges, connection_map=load_connection_map(a.connection_map),
-                              arena_auto=a.arena == "auto")
+                              arena_auto=a.arena == "auto", exclude_from=a.exclude_from)
     print(f"{len(meta)} windows from {meta['part_id'].nunique()} parts")
 
 

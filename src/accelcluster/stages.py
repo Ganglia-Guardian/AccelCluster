@@ -75,14 +75,26 @@ def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, f
         return np.where(n > 0, (cs[f1c] - cs[f0c]) / n * fps, np.nan)
 
 
+def _overlaps(meta: pd.DataFrame, other: pd.DataFrame) -> np.ndarray:
+    """Windows of ``meta`` that overlap the [first t_start, last t_end] span of ``other``'s windows in the same part."""
+    span = other.groupby("part_id").agg(lo=("t_start", "min"), hi=("t_end", "max"))
+    lo = meta["part_id"].map(span["lo"]).to_numpy(dtype=float)
+    hi = meta["part_id"].map(span["hi"]).to_numpy(dtype=float)
+    return (meta["t_end"].to_numpy() >= lo) & (meta["t_start"].to_numpy() <= hi)  # NaN span -> False
+
+
 def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path | None = None,
-                connection_map: dict[str, str] | None = None, arena_auto: bool = False) -> pd.DataFrame:
+                connection_map: dict[str, str] | None = None, arena_auto: bool = False,
+                exclude_from: Path | None = None) -> pd.DataFrame:
     """Stages 3+4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy.
 
     ``feature_set="world"``: bin edges are equal-mass quantiles of this dataset's pooled samples, saved to
     ``edges.json``; pass ``edges_file`` to reuse fixed edges (e.g. one set for a whole cohort).
     ``connection_map`` ({regex on recording name: "wired" | "wireless"}) sets the board per recording (default
     ``opt.connection``); ``arena_auto`` sets the legacy arena variant from the recording name.
+    ``feature_set="rhythm"``: world features + band power of a_vert, binned like world.
+    ``exclude_from``: drop windows that overlap, in the same part, the time span of that dataset's windows (a held-out
+    set, e.g. full minus dev30). Quantile edges are still fitted on all samples unless ``edges_file`` is given.
     """
     from dataclasses import replace
 
@@ -102,11 +114,13 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
         conns.append(conn)
         if opt.feature_set == "world":
             feats.append(features_mod.world_features(cm.raw, popt))
+        elif opt.feature_set == "rhythm":
+            feats.append(features_mod.rhythm_features(cm.raw, popt))
         else:
             feats.append(features_mod.features(cm.raw, popt))
         cms.append((cm.t, cm.window_start))  # keep timing only, not the raw signal
-    if opt.feature_set == "world":
-        names = list(features_mod.WORLD_NAMES)
+    if opt.feature_set in ("world", "rhythm"):
+        names = list(features_mod.WORLD_NAMES if opt.feature_set == "world" else features_mod.RHYTHM_NAMES)
         if edges_file is not None:
             edges = [np.asarray(e) for e in json.loads(Path(edges_file).read_text())["edges"]]
         else:
@@ -133,12 +147,19 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
             "centroid_speed": _centroid_speed(Path(centroid) if centroid and centroid != "None" else None, f0, f1),
         }))
     meta = pd.concat(metas, ignore_index=True)
-    meta.insert(0, "window", np.arange(len(meta)))
     H = np.vstack(hists)
+    n_excluded = 0
+    if exclude_from is not None:
+        keep = ~_overlaps(meta, pd.read_parquet(Path(exclude_from) / "windows.parquet"))
+        n_excluded = int((~keep).sum())
+        meta, H = meta.loc[keep].reset_index(drop=True), H[keep]
+    meta.insert(0, "window", np.arange(len(meta)))
     meta.to_parquet(out / "windows.parquet", index=False)
     np.save(out / "hist.npy", H)
     _write_manifest(out, "windows", {"options": opt.__dict__, "n_windows": len(meta), "feature_names": names,
                                      "bin_counts": bin_counts, "connection_map": connection_map or {},
                                      "arena_auto": arena_auto,
+                                     "exclude_from": str(exclude_from) if exclude_from else None,
+                                     "n_excluded": n_excluded,
                                      "seconds": round(time.perf_counter() - t0, 2)})
     return meta
