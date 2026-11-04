@@ -326,6 +326,23 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
   F2); (b) F3 rhythm/band-power features of a_vert, which target vertical bouts directly; (c) confirm on
   full-minus-dev30 before adopting anything; (d) session accuracy and η² for the variants.
 
+## Iteration 4e — median filter, vertical rhythm features, hold-out check (2026-11-04)
+
+Queued as one script (`~/ac-out/queue-f3.sh`, log `~/ac-out/queue-f3.log`; commit 3b864ff). Same HMM config and
+halves as 4d.
+1. **F4 alone:** legacy features with `--medfilt none` on dev30 (isolates the filter from the F2 feature change).
+2. **F3 rhythm:** `--feature-set rhythm --medfilt none` = the 8 world features + log10 RMS of a_vert in 2–5 / 5–10 /
+   10–20 / 20–40 Hz (4th-order Butterworth band-pass, zero phase, 1 s centred RMS); 8 quantile bins each.
+3. **Hold-out:** full minus dev30 (`ac-windows --exclude-from ~/ac-out/dev30`: drops every full window inside the
+   dev30 span of its part; ~185k windows). World/rhythm reuse the dev30 bin edges. K 16 / 24 / 64, 3 seeds.
+   Run for legacy (baseline) and one winner.
+
+**Selection rule, fixed before step 1 ran.** Primary: mean over the 3 K64 seeds of the number of reproducible vertical
+states (half-model A states with vertical share > 1/3 and best-match Jaccard ≥ 0.6; `fine_clusters.py
+--vertical-k 64`), the readout closest to the vertical-decline hypothesis. Variants within 0.5 of the best count as
+tied; ties go to the higher mean fine ARI at K24. Candidates: legacy, legacy-nomed, world, world-nomed, rhythm. If
+legacy wins, the runner-up is confirmed against it. Scores: `~/ac-out/selection-4e.json`.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
