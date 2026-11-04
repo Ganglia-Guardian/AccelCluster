@@ -75,6 +75,7 @@ class SubsetDataset(Dataset):
         self.out = ds.out
         self.__dict__["windows"] = ds.windows.loc[mask].assign(part_id=seq[mask]).reset_index(drop=True)
         self.__dict__["window_cdf"] = ds.window_cdf[mask]
+        self.__dict__["bin_counts"] = ds.bin_counts
         self.parts = [Part(part_id=str(s), recording="", arena="", frame_t=np.empty(0), centroid_csv=None,
                            decoded=ds.out) for s in pd.unique(self.windows["part_id"])]
 

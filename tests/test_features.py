@@ -80,3 +80,51 @@ def test_filtfilt_option_is_a_real_highpass():
         assert lo <= g <= hi
     b, a = signal.butter(1, 0.5 / 100, "high")
     assert ProcessingOptions().highpass == "filtfilt" and len(b) == len(a) == 2
+
+
+def _rotation(rng):
+    q, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    return q * np.sign(np.linalg.det(q))  # proper rotation
+
+
+def test_world_features_invariant_to_device_orientation():
+    from accelcluster.features import world_features
+
+    rng = np.random.default_rng(1)
+    n = 4000
+    t = np.arange(n) / 200
+    acc = np.column_stack([0.3 * np.sin(2 * np.pi * 3 * t), 0.2 * np.cos(2 * np.pi * 5 * t), 0.1 * rng.normal(size=n)])
+    acc[:, 2] += 1.0  # gravity on z
+    gyr = np.column_stack([50 * np.sin(2 * np.pi * 2 * t), 30 * rng.normal(size=n), 80 * np.cos(2 * np.pi * 1 * t)])
+    opt = ProcessingOptions(medfilt="none")  # the per-axis median is not rotation-equivariant
+    to_raw = lambda a, g: np.column_stack([a / (4 / 32768), g / (1000 / 32768), np.zeros((n, 3))])  # noqa: E731
+    f0 = world_features(to_raw(acc, gyr), opt)
+    R = _rotation(rng)
+    f1 = world_features(to_raw(acc @ R.T, gyr @ R.T), opt)
+    sl = slice(100, -100)  # median-filter edges
+    for j in (3, 4, 5):  # a_vert, a_horiz, w_yaw don't depend on the mounting
+        np.testing.assert_allclose(f1[sl, j], f0[sl, j], atol=2e-3 * np.abs(f0[sl, j]).max())
+    tilt0 = np.hypot(f0[sl, 6], f0[sl, 7])
+    tilt1 = np.hypot(f1[sl, 6], f1[sl, 7])  # tilt-rate magnitude too; only its pitch/roll split needs the axis
+    np.testing.assert_allclose(tilt1, tilt0, atol=2e-3 * tilt0.max())
+
+
+def test_quantile_edges_give_equal_mass_bins():
+    from accelcluster.features import quantile_edges
+
+    x = np.random.default_rng(0).normal(size=(100_000, 2)).astype(np.float32)
+    edges = quantile_edges(x, 8)
+    for j, e in enumerate(edges):
+        counts = np.bincount(np.searchsorted(e, x[:, j], side="right"), minlength=8)
+        assert len(e) == 7 and np.all(np.abs(counts / len(x) - 1 / 8) < 0.005)
+
+
+def test_connection_map_and_axis_maps():
+    from accelcluster.axes import AXIS_MAPS, connection_of
+
+    m = {r"wired_": "wired", r"3d_arena": "wireless"}
+    assert connection_of("021125_20_wired_open_arena", m, "wireless") == "wired"
+    assert connection_of("021125_20_3D_arenaL_061025", m, "wired") == "wireless"
+    assert connection_of("other", m, "wireless") == "wireless"
+    for am in AXIS_MAPS.values():  # each body axis on a distinct device axis
+        assert sorted([am.ap[0], am.dv[0], am.lateral[0]]) == [0, 1, 2]

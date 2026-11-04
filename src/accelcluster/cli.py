@@ -27,12 +27,31 @@ def windows_main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Clean, filter, featurise and histogram decoded parts")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--highpass", choices=["filtfilt", "legacy_manual"], default="filtfilt")
-    p.add_argument("--medfilt", choices=["zeropad", "legacy_shrink"], default="zeropad")
-    p.add_argument("--arena", choices=["3d", "of_sb"], default="3d")
+    p.add_argument("--medfilt", choices=["zeropad", "legacy_shrink", "none"], default="zeropad")
+    p.add_argument("--arena", choices=["3d", "of_sb", "auto"], default="3d", help="legacy variant; auto = from name")
     p.add_argument("--connection", choices=["wireless", "wired"], default="wireless")
+    p.add_argument("--feature-set", choices=["legacy", "world"], default="legacy")
+    p.add_argument("--connection-map", type=Path,
+                   help='JSON {"regex on recording name": "wired"|"wireless"}; unmatched use --connection')
+    p.add_argument("--lateral-axis", type=int, default=None,
+                   help="override the device axis nearest the body's lateral axis (world; default from axes.py)")
+    p.add_argument("--world-bins", type=int, default=8)
+    p.add_argument("--edges", type=Path, help="reuse bin edges from an edges.json (world)")
+    p.add_argument("--decoded-from", type=Path, help="link decoded data from another output dir (feature variants)")
     a = p.parse_args(argv)
-    opt = ProcessingOptions(highpass=a.highpass, medfilt=a.medfilt, arena=a.arena, connection=a.connection)
-    meta = stages.run_windows(a.out, opt)
+    if a.decoded_from is not None:
+        a.out.mkdir(parents=True, exist_ok=True)
+        for name in ("decoded", "decode.manifest.json"):
+            link = a.out / name
+            if not link.exists():
+                link.symlink_to((a.decoded_from / name).resolve())
+    from .axes import load_connection_map
+
+    opt = ProcessingOptions(highpass=a.highpass, medfilt=a.medfilt, arena="3d" if a.arena == "auto" else a.arena,
+                            connection=a.connection, feature_set=a.feature_set, lateral_axis=a.lateral_axis,
+                            world_bins=a.world_bins)
+    meta = stages.run_windows(a.out, opt, edges_file=a.edges, connection_map=load_connection_map(a.connection_map),
+                              arena_auto=a.arena == "auto")
     print(f"{len(meta)} windows from {meta['part_id'].nunique()} parts")
 
 

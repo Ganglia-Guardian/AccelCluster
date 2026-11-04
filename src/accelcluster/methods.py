@@ -94,10 +94,9 @@ class HMMWindows(Method):
     name = "hmm_windows"
 
     def _features(self, ds: Dataset) -> np.ndarray:
-        from .features import BIN_COUNTS
-
-        keep = np.ones(sum(BIN_COUNTS), dtype=bool)
-        keep[np.cumsum(BIN_COUNTS) - 1] = False  # cumulative last bin is constant
+        counts = ds.bin_counts
+        keep = np.ones(sum(counts), dtype=bool)
+        keep[np.cumsum(counts) - 1] = False  # cumulative last bin is constant
         return ds.window_cdf[:, keep]
 
     def _lengths(self, ds: Dataset) -> list[int]:

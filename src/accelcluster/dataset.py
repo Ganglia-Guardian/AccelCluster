@@ -81,9 +81,16 @@ class Dataset:
         return pd.read_parquet(self.out / "windows.parquet")
 
     @cached_property
+    def bin_counts(self) -> list[int]:
+        """Bins per feature of ``hist.npy`` (windows manifest; MATLAB layout for older outputs)."""
+        m = self.out / "windows.manifest.json"
+        counts = json.loads(m.read_text()).get("bin_counts") if m.exists() else None
+        return list(counts) if counts else list(BIN_COUNTS)
+
+    @cached_property
     def window_cdf(self) -> np.ndarray:
         """Window histograms in emd (cumulative) space, rows aligned with ``windows``."""
-        return cdf_transform(np.load(self.out / "hist.npy"), BIN_COUNTS)
+        return cdf_transform(np.load(self.out / "hist.npy"), self.bin_counts)
 
     def windows_to_frames(self, window_labels: np.ndarray) -> dict[str, np.ndarray]:
         """Expand per-window labels to frames: frame k gets the label of the window covering pulse time t_k."""

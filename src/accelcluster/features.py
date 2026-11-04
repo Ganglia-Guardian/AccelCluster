@@ -35,9 +35,12 @@ class ProcessingOptions:
     acc_range_g: float = 4.0
     gyr_range_dps: float = 1000.0
     highpass: Literal["filtfilt", "legacy_manual"] = "filtfilt"  # DEV-006
-    medfilt: Literal["zeropad", "legacy_shrink"] = "zeropad"  # DEV-006
+    medfilt: Literal["zeropad", "legacy_shrink", "none"] = "zeropad"  # DEV-006; "none" for F4
     arena: Literal["3d", "of_sb"] = "3d"
     connection: Literal["wireless", "wired"] = "wireless"
+    feature_set: Literal["legacy", "world"] = "legacy"  # LABNOTES iteration 4 (F2)
+    lateral_axis: int | None = None  # device axis nearest the body's lateral axis; None = axes.AXIS_MAPS[connection]
+    world_bins: int = 8  # quantile bins per world feature
 
 
 @dataclass
@@ -92,6 +95,9 @@ def clean_motion(t: np.ndarray, values: np.ndarray, win: int = WIN, max_loss_pct
 
 
 def _medfilt(x: np.ndarray, mode: str, k: int = 7) -> np.ndarray:
+    """Per-axis median. Note: nonlinear per axis, so not rotation-equivariant (its effect depends on mounting)."""
+    if mode == "none":
+        return x.astype(np.float64)
     if mode == "zeropad":  # MATLAB medfilt1 default ('zeropad'), identical to scipy.signal.medfilt
         return signal.medfilt(x, k)
     half = k // 2  # processData.m myMedFilt1: window shrinks at the edges
@@ -136,13 +142,59 @@ def features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     return np.column_stack(cols)
 
 
-def window_histograms(feat: np.ndarray, window_start: np.ndarray, win: int = WIN) -> np.ndarray:
-    """runBuildMatrix option 2 with hardcoded thresholds: (n_windows, 30) normalised histograms."""
+WORLD_NAMES = ("g_x", "g_y", "g_z", "a_vert", "a_horiz", "w_yaw", "w_pitch", "w_roll")
+
+
+def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
+    """Gravity-aligned features (LABNOTES iteration 4, F2). Returns (n, 8) float32 in WORLD_NAMES order.
+
+    Device frame as recorded (acc and gyro in the same right-handed frame; MATLAB's acc-y flip is not applied).
+    Same median filter and gravity split as the legacy chain. ĝ = GA/‖GA‖ (unit gravity direction in device axes):
+    g_x, g_y, g_z = orientation (no angle wrap); a_vert = BA·ĝ; a_horiz = ‖BA − a_vert ĝ‖; w_yaw = ω·ĝ (rotation
+    about world vertical). The rest of ω is split about the horizontal lateral axis l (``lateral_axis``, default
+    from ``axes.AXIS_MAPS[connection]``, projected off ĝ): w_pitch = ω·l, w_roll = ω·(ĝ × l). All but the
+    pitch/roll split are independent of how the device sits on the animal, except through the per-axis median
+    filter, which is nonlinear (use ``medfilt="none"`` for exact invariance).
+    """
+    acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
+    gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
+    med = np.column_stack([_medfilt(acc[:, i], opt.medfilt) for i in range(3)])
+    w = np.column_stack([_medfilt(gyr[:, i], opt.medfilt) for i in range(3)])
+    ba = np.column_stack([_highpass(med[:, i], opt.highpass) for i in range(3)])
+    ga = med - ba
+    g = ga / np.maximum(np.linalg.norm(ga, axis=1, keepdims=True), 1e-9)
+    a_v = (ba * g).sum(1)
+    a_h = np.linalg.norm(ba - a_v[:, None] * g, axis=1)
+    w_yaw = (w * g).sum(1)
+    from .axes import AXIS_MAPS
+
+    li = opt.lateral_axis if opt.lateral_axis is not None else AXIS_MAPS[opt.connection].lateral[0]
+    e = np.zeros(3)
+    e[li] = 1.0
+    lat = e - g[:, [li]] * g
+    lat /= np.maximum(np.linalg.norm(lat, axis=1, keepdims=True), 1e-9)
+    w_pitch = (w * lat).sum(1)
+    w_roll = (w * np.cross(g, lat)).sum(1)
+    return np.column_stack([g, a_v, a_h, w_yaw, w_pitch, w_roll]).astype(np.float32)
+
+
+def quantile_edges(feat: np.ndarray, n_bins: int, max_samples: int = 2_000_000, seed: int = 0) -> list[np.ndarray]:
+    """Inner bin edges per feature at the 1/n … (n−1)/n quantiles of the pooled samples (equal-mass bins)."""
+    rng = np.random.default_rng(seed)
+    x = feat[rng.choice(len(feat), size=min(max_samples, len(feat)), replace=False)]
+    qs = np.arange(1, n_bins) / n_bins
+    return [np.unique(np.nanquantile(x[:, j], qs)) for j in range(feat.shape[1])]
+
+
+def window_histograms(feat: np.ndarray, window_start: np.ndarray, win: int = WIN,
+                      edges_list: tuple[np.ndarray, ...] | list[np.ndarray] = HARD_EDGES,
+                      log_feature: tuple[bool, ...] = LOG_FEATURE) -> np.ndarray:
+    """runBuildMatrix option 2: (n_windows, Σ bins) normalised histograms; default = MATLAB hardcoded thresholds."""
     idx = window_start[:, None] + np.arange(win)
     blocks = []
-    for j, edges in enumerate(HARD_EDGES):
+    for j, edges in enumerate(edges_list):
         v = feat[idx, j]
-        if LOG_FEATURE[j]:
+        if log_feature[j]:
             v = np.exp(v)
             edges = np.exp(edges)
         nb = len(edges) + 1

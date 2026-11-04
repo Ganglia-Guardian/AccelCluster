@@ -75,26 +75,61 @@ def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, f
         return np.where(n > 0, (cs[f1c] - cs[f0c]) / n * fps, np.nan)
 
 
-def run_windows(out: Path, opt: features_mod.ProcessingOptions) -> pd.DataFrame:
-    """Stages 3+4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy."""
+def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path | None = None,
+                connection_map: dict[str, str] | None = None, arena_auto: bool = False) -> pd.DataFrame:
+    """Stages 3+4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy.
+
+    ``feature_set="world"``: bin edges are equal-mass quantiles of this dataset's pooled samples, saved to
+    ``edges.json``; pass ``edges_file`` to reuse fixed edges (e.g. one set for a whole cohort).
+    ``connection_map`` ({regex on recording name: "wired" | "wireless"}) sets the board per recording (default
+    ``opt.connection``); ``arena_auto`` sets the legacy arena variant from the recording name.
+    """
+    from dataclasses import replace
+
+    from .axes import connection_of
+    from .dataset import arena_of
+
     t0 = time.perf_counter()
     dec = json.loads((out / "decode.manifest.json").read_text())
-    metas, hists = [], []
+    metas, feats, cms, conns = [], [], [], []
     for p in dec["parts"]:
         d = out / "decoded" / p["part_id"]
         m = pd.read_parquet(d / "motion.parquet")
         cm = features_mod.clean_motion(m["t"].to_numpy(), m[list(harp.MOTION_COLUMNS)].to_numpy(np.int64))
-        f = features_mod.features(cm.raw, opt)
-        hists.append(features_mod.window_histograms(f, cm.window_start))
-        ts = cm.t[cm.window_start]
-        te = cm.t[cm.window_start + features_mod.WIN - 1]
+        conn = connection_of(p["recording"], connection_map or {}, opt.connection)
+        arena = ("3d" if arena_of(p["recording"]).startswith("3d") else "of_sb") if arena_auto else opt.arena
+        popt = replace(opt, connection=conn, arena=arena)  # type: ignore[arg-type]
+        conns.append(conn)
+        if opt.feature_set == "world":
+            feats.append(features_mod.world_features(cm.raw, popt))
+        else:
+            feats.append(features_mod.features(cm.raw, popt))
+        cms.append((cm.t, cm.window_start))  # keep timing only, not the raw signal
+    if opt.feature_set == "world":
+        names = list(features_mod.WORLD_NAMES)
+        if edges_file is not None:
+            edges = [np.asarray(e) for e in json.loads(Path(edges_file).read_text())["edges"]]
+        else:
+            edges = features_mod.quantile_edges(np.vstack(feats), opt.world_bins)
+        (out / "edges.json").write_text(json.dumps({"names": names, "edges": [e.tolist() for e in edges]}))
+        log_flags = (False,) * len(names)
+    else:
+        names = ["-x_GA", "-z", "-gyro_z", "log_tot_BA"]
+        edges, log_flags = list(features_mod.HARD_EDGES), features_mod.LOG_FEATURE
+    bin_counts = [len(e) + 1 for e in edges]
+    hists = []
+    for p, f, (t, ws), conn in zip(dec["parts"], feats, cms, conns, strict=True):
+        d = out / "decoded" / p["part_id"]
+        hists.append(features_mod.window_histograms(f, ws, edges_list=edges, log_feature=log_flags))
+        ts = t[ws]
+        te = t[ws + features_mod.WIN - 1]
         pulses = np.sort(pd.read_parquet(d / "cam_pulses.parquet")["t"].to_numpy())
         f0 = np.searchsorted(pulses, ts, side="right") - 1  # frame k <-> pulse k (measured 1:1)
         f1 = np.searchsorted(pulses, te, side="right")
         centroid = p.get("centroid")
         metas.append(pd.DataFrame({
             "part_id": p["part_id"], "recording": p["recording"], "t_start": ts, "t_end": te,
-            "frame_start": np.maximum(f0, 0), "frame_end": f1,
+            "frame_start": np.maximum(f0, 0), "frame_end": f1, "connection": conn,
             "centroid_speed": _centroid_speed(Path(centroid) if centroid and centroid != "None" else None, f0, f1),
         }))
     meta = pd.concat(metas, ignore_index=True)
@@ -102,6 +137,8 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions) -> pd.DataFrame:
     H = np.vstack(hists)
     meta.to_parquet(out / "windows.parquet", index=False)
     np.save(out / "hist.npy", H)
-    _write_manifest(out, "windows", {"options": opt.__dict__, "n_windows": len(meta),
+    _write_manifest(out, "windows", {"options": opt.__dict__, "n_windows": len(meta), "feature_names": names,
+                                     "bin_counts": bin_counts, "connection_map": connection_map or {},
+                                     "arena_auto": arena_auto,
                                      "seconds": round(time.perf_counter() - t0, 2)})
     return meta

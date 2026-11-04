@@ -248,6 +248,26 @@ Conflict with iteration 3: global ARI is dominated by large clusters and favours
   dynamics, yaw = ω·ĝ vs tilt rate), which doesn't depend on this mapping. Only the pitch/roll split needs the
   sagittal plane (data: x–z).
 
+## Iteration 4d — world-frame features and the wired/wireless switch (2026-11-03)
+
+- `ac-windows --feature-set world`: 8 features per sample: gravity direction ĝ_x, ĝ_y, ĝ_z (orientation, no angle
+  wrap); a_vert = BA·ĝ; a_horiz = ‖BA − a_vert ĝ‖; w_yaw = ω·ĝ; w_pitch, w_roll = rest of ω split about the horizontal
+  lateral axis. Acc and gyro kept in one right-handed device frame (MATLAB's acc-y flip not applied). Bins: 8
+  equal-mass quantile bins per feature, fitted on the dataset and saved to `edges.json` (`--edges` reuses them, e.g. one
+  set for a cohort). Same median filter and gravity split as legacy.
+- Mapping dependence: only the pitch/roll split needs the lateral axis. Test: a random device rotation leaves a_vert,
+  a_horiz, w_yaw and tilt-rate magnitude unchanged, **but only without the median filter**. The per-axis 7-pt median
+  is nonlinear, so its effect depends on mounting. `--medfilt none` added (F4).
+- Wired/wireless switch: `axes.py` holds the device→body axis table per board (AP, DV, lateral; source; confirmed
+  flag). Wireless lateral = y (data agree), wired lateral = z (MATLAB comments). `--connection-map` (JSON regex on
+  recording name → wired/wireless) sets the board per recording; `--arena auto` sets the legacy arena variant from
+  the name. Each window stores its `connection`; the manifest stores the map.
+- Checks: legacy `hist.npy` and `windows.parquet` byte-identical to before on mini5. Smoke (mini5, HMM K24, 1 init,
+  not resolvable on mini5): world session acc 0.43 (legacy 0.43), bout ratio 2.22 (legacy 1.71), η² speed 0.024
+  (legacy 0.016–0.021).
+- Queued after the saturation run: dev30 split-half sweeps for world (median 7) and world (no median), K 8–64,
+  + level stability + clusterwise stability, against the existing legacy dev30 sweep.
+
 ## Open
 - Force-push of the rewritten history (user).
 - If levels are stable across N: adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
