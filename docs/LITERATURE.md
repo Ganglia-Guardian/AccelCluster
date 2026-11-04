@@ -138,6 +138,14 @@ PCCA+ (Deuflhard & Weber 2004) assumes the user gives the number of metastable s
 A data-driven method may also find **several** robust levels rather than one; the honest output is a hierarchy with
 its robust levels marked.
 
+### 5.3b Clusterwise stability (added 2026-11-03)
+
+Hennig 2007 (Comput Stat Data Anal; via the fpc::clusterboot documentation, verified): per-cluster stability =
+mean Jaccard similarity of a cluster to its best match in resampled data. ≥ 0.75 stable; 0.6–0.75 "patterns in the
+data, but which points exactly should belong to these clusters is highly doubtful"; < 0.6 not to be trusted. ≤ 0.5 as
+"dissolved" is from Hennig 2008. The docs warn that stable is not the same as valid. Use: judge fine clusters one by one
+instead of the whole partition, so a small reproducible cluster survives among unstable neighbours.
+
 ### 5.4 Implications
 
 1. Choose resolution by a criterion fixed in advance (stability, persistence, timescale gap), **never** by maximising
@@ -171,3 +179,4 @@ its robust levels marked.
 - Lange, Roth, Braun & Buhmann 2004, Neural Comput 16:1299 (doi 10.1162/089976604773717621) — https://mlanthology.org/neco/2004/lange2004neco-stabilitybased
 - Campello, Moulavi & Sander 2013, PAKDD (LNAI 7819:160) — https://dm.cs.tu-dortmund.de/mlbits/cluster-density-hdbscan
 - Deuflhard & Weber 2004, Linear Algebra Appl 398:161 (PCCA+) — https://www.ipam.ucla.edu/abstract/?tid=3687
+- Hennig 2007 clusterwise stability (fpc::clusterboot docs) — https://search.r-project.org/CRAN/refmans/fpc/html/clusterboot.html

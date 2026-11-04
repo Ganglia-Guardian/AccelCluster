@@ -167,10 +167,54 @@ level stability (A+B), session acc + CI vs current, centroid-speed η², bout ra
 - Cohort note: axis-specific features assume identical device mounting across animals; orientation-invariant
   features (F2) or per-animal calibration will be needed for cohort comparisons.
 
+## Iteration 4b — finer granularity for axis-specific behaviours (2026-11-03)
+
+User goal: clusters finer than 8–20, to isolate behaviours along specific axes. Hypothesis: clusters with strong
+vertical kinematic structure decline first (as in human disease progression); end goal is an early-warning system.
+Conflict with iteration 3: global ARI is dominated by large clusters and favours coarse levels. Needed instead:
+*which* fine clusters are reproducible.
+
+### Method (`scripts/fine_clusters.py`, the 54 dev30 half-models; no new fits)
+- Clusterwise stability: each state of half-model A matched to the B state with the highest Jaccard index over the
+  same windows. Thresholds (fpc::clusterboot, Hennig 2007, verified in docs): ≥ 0.75 stable; 0.6–0.75 pattern
+  (membership doubtful); < 0.6 not trusted. Split halves stand in for Hennig's bootstrap.
+- Vertical profile per state, gravity-aligned frame (independent of device orientation on the animal):
+  ĝ = GA/‖GA‖; a_v = BA·ĝ; vertical share = E[a_v²]/E[‖BA‖²] (isotropic motion = 1/3); pitch = −ĝ_x
+  (level ≈ 0.9–0.97 here; low/negative = steep tilt, e.g. rearing/climbing); gyro SD per axis.
+
+### Results (dev30, mean over 3 seeds)
+
+| K | 8 | 12 | 16 | 20 | 24 | 32 | 40 | 48 | 64 |
+|---|---|---|---|---|---|---|---|---|---|
+| states J ≥ 0.75 | 2.3 | 5.3 | 7.7 | 6.7 | 8.0 | 7.0 | 4.0 | 6.0 | 6.3 |
+| states J ≥ 0.6 | 3.7 | 6.3 | 9.7 | 8.7 | 14.3 | 13.7 | 14.3 | 16.7 | **23.7** |
+| windows in J ≥ 0.75 states | 32% | 35% | 36% | 20% | 25% | 18% | 9% | 10% | 5% |
+
+- Highly stable states saturate at ~6–8 whatever K; "pattern" states keep growing with K (24 of 64 at K64).
+  Finer K therefore does add reproducible structure, as small clusters with fuzzy edges.
+- K64 seed 0 (A): vertical share 0.14–0.58 across states. States above isotropic (> 1/3) are all rare
+  (usage 0.04–2.4% each, 15 of 64 states) and mostly tilted (pitch −0.64…0.50). Several are reproducible:
+  #59 (J 0.88, usage 2.4%, vertical 0.38), #9 (J 0.86, vertical 0.56, pitch −0.64, usage 0.04%), #36 (0.80),
+  #14 (0.76), #4 (0.73), #11 (0.70). Stability doesn't depend on usage (Spearman −0.09).
+- Read: vertical-dynamic behaviours exist as small, separable clusters that only appear at K ≳ 48 and are merged
+  away at coarse levels. This supports a fine vocabulary for the hypothesis. The current features don't encode
+  vertical dynamics directly (they see pitch, raw z, yaw rate, a move flag), so F2 is the first front-end experiment.
+
+### Proposed (not yet approved)
+- Vocabulary = "fine where stable": fit at large K (64–96), keep states with split-half J ≥ 0.6, merge the rest
+  along the kinematic-graph hierarchy. Report per-state J with every result.
+- Pre-register the vertical index (vertical share, pitch, gyro-y/pitch rate) and the "vertical cluster" definition
+  before any disease data, so the hypothesis test isn't tuned on the outcome.
+- Front end: F2 first (world-frame a_v and a_h, pitch/roll angles, gyro x/y), then F1 bins and F4 filters.
+- Extend the K grid to 96 in the next dev30 sweep.
+- Early warning: needs the longitudinal cohort; outline: per animal × age, usage and within-cluster kinematics of
+  vertical clusters → mixed models (genotype × age, animal random effect) → earliest age at which leave-animal-out
+  classification beats chance, compared with standard measures (open-field distance, rotarod).
+
 ## Open
 - Force-push of the rewritten history (user).
 - If levels are stable across N: adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
-- Iteration 4 plan (F1–F5) awaiting approval.
+- Iteration 4 plan (F1–F5) and 4b proposals awaiting approval.
