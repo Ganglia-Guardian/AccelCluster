@@ -7,6 +7,8 @@ from accelcluster.resolution import (
     k_star,
     louvain,
     markov_scan,
+    one_se,
+    partitions_by_size,
     robust_levels,
     split_halves,
     stability_matrix,
@@ -78,3 +80,15 @@ def test_transition_graphs_ignore_self_unlabelled_and_chunk_edges():
     assert np.trace(W) == 0 and (W == W.T).all()
     split = transition_graphs(lab, np.array([0, 0, 0, 0, 0, 1, 1, 1]), 3)  # 2->3 crosses the chunk edge
     assert split.sum(0)[1, 2] == 0 and split[1][2, 0] == 1
+
+
+def test_one_se_min_count_excludes_rare_levels():
+    r = one_se([2, 2, 2, 3, 3, 3, 9], [0.88, 0.92, 0.9, 0.88, 0.9, 0.89, 1.0], min_count=3)
+    assert r["best"] == 2 and r["k_star"] == 3  # 9 is seen once: not eligible
+
+
+def test_partitions_by_size_keeps_longest_plateau():
+    p1, p2, p3 = np.array([0, 0, 1, 1]), np.array([0, 1, 1, 0]), np.array([0, 0, 0, 0])
+    scan = [{"n_groups": 2, "partition": p} for p in (p1, p2, p2, p2, p1)] + [{"n_groups": 1, "partition": p3}]
+    out = partitions_by_size(scan)
+    assert (out[2] == p2).all() and set(out) == {1, 2}

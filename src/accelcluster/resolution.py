@@ -103,16 +103,20 @@ def _fit_half(out: str, cfg: dict, seed: int, fraction: float, block_s: float, h
         return info
 
 
-def k_star(rows: list[dict], knob: str) -> dict:
-    """1-SE rule: the largest knob value whose mean ARI is within one SE of the best mean."""
-    df = pd.DataFrame([{"v": r["config"][knob], "ari": r["ari"]} for r in rows])
-    s = df.groupby("v")["ari"].agg(["mean", "std", "count"])
+def one_se(values, aris, min_count: int = 1) -> dict:
+    """1-SE rule: the largest value whose mean ARI is within one SE of the best mean (values seen >= min_count)."""
+    s = pd.DataFrame({"v": values, "ari": aris}).groupby("v")["ari"].agg(["mean", "std", "count"])
     s["se"] = s["std"].fillna(0) / np.sqrt(s["count"])
+    curve = {str(k): {"mean": round(r["mean"], 4), "se": round(r["se"], 4), "n": int(r["count"])}
+             for k, r in s.iterrows()}
+    s = s[s["count"] >= min_count]
     best = s["mean"].idxmax()
     ok = s.index[s["mean"] >= s.loc[best, "mean"] - s.loc[best, "se"]]
-    return {"k_star": ok.max().item(), "best": best.item(),
-            "curve": {str(k): {"mean": round(r["mean"], 4), "se": round(r["se"], 4), "n": int(r["count"])}
-                      for k, r in s.iterrows()}}
+    return {"k_star": ok.max().item(), "best": best.item(), "curve": curve}
+
+
+def k_star(rows: list[dict], knob: str) -> dict:
+    return one_se([r["config"][knob] for r in rows], [r["ari"] for r in rows])
 
 
 def stability_main(argv: list[str] | None = None) -> None:
@@ -281,8 +285,8 @@ def markov_scan(chunks: np.ndarray, times: np.ndarray, n_restarts: int = 20, n_b
         B0 = stability_matrix(W0, t)
         best = _best_partition(B0, n_restarts, rng)
         vi = [variation_of_information(best, _best_partition(stability_matrix(Wb, t), 3, rng)) for Wb in boots]
-        scan.append({"t": float(t), "n_groups": int(best.max() + 1), "vi": float(np.mean(vi)),
-                     "vi_sd": float(np.std(vi)), "quality": quality(B0, best), "partition": best})
+        scan.append({"t": float(t), "n_groups": int(best.max() + 1), "vi": float(np.mean(vi)) if vi else 0.0,
+                     "vi_sd": float(np.std(vi)) if vi else 0.0, "quality": quality(B0, best), "partition": best})
     return scan
 
 
@@ -359,3 +363,91 @@ def groups_main(argv: list[str] | None = None) -> None:
                           + (f", acc {lv['session_bal_acc']:.2f}" if "session_bal_acc" in lv else "") + ")"
                           for lv in levels), flush=True)
     (d / "groups.json").write_text(json.dumps(result, indent=1, default=float))
+
+
+# ---------------------------------------------------------------- A+B: stability of coarse levels
+
+GRAPH_TIMES = {"transition": (-2.0, 3.0), "kinematic": (-2.0, 5.0)}  # log10 Markov time range per graph
+
+
+def partitions_by_size(scan: list[dict]) -> dict[int, np.ndarray]:
+    """For each group count, the optimal partition with the longest plateau (most persistent across Markov time)."""
+    best: dict[int, tuple[int, np.ndarray]] = {}
+    i = 0
+    while i < len(scan):
+        j = i
+        while j + 1 < len(scan) and variation_of_information(scan[i]["partition"], scan[j + 1]["partition"]) < 1e-9:
+            j += 1
+        n = scan[i]["n_groups"]
+        if n not in best or j - i + 1 > best[n][0]:
+            best[n] = (j - i + 1, scan[i]["partition"])
+        i = j + 1
+    return {n: part for n, (_, part) in best.items()}
+
+
+def _model_levels(out: str, model_path: str, n_times: int, restarts: int) -> dict:
+    from threadpoolctl import threadpool_limits
+
+    cache = Path(model_path.removesuffix(".pkl") + "_levels.pkl")
+    if cache.exists():
+        return pickle.loads(cache.read_bytes())
+    with threadpool_limits(1):
+        ds = Dataset(Path(out))
+        m = pickle.loads(Path(model_path).read_bytes())
+        K = int(m.info["K"])
+        lab = m.window_labels(ds)
+        chunk = chunk_ids(ds)
+        graphs = {"transition": transition_graphs(lab, chunk, K)}
+        if hasattr(m, "responsibilities"):
+            graphs["kinematic"] = kinematic_graphs(m.responsibilities(ds), chunk)
+        res: dict = {"K": K, "labels": lab, "graphs": {}}
+        for name, C in graphs.items():
+            lo, hi = GRAPH_TIMES[name]
+            scan = markov_scan(C, np.logspace(lo, hi, n_times), n_restarts=restarts, n_boot=0)
+            res["graphs"][name] = {n: q for n, q in partitions_by_size(scan).items() if 2 <= n < K}
+    cache.write_bytes(pickle.dumps(res))
+    return res
+
+
+def level_stability_main(argv: list[str] | None = None) -> None:
+    """Split-half stability of every coarse level: group each half-model's states by Markov stability, map both
+    halves' window labels to their n-group partitions, ARI per n. n* = largest n within one SE of the best."""
+    from sklearn.metrics import adjusted_rand_score
+
+    p = argparse.ArgumentParser(description="Split-half stability of coarse levels (uses ac-stability's models)")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--dir", type=Path, required=True, help="an ac-stability result dir (…/resolution/<name>/frac…)")
+    p.add_argument("--restarts", type=int, default=20)
+    p.add_argument("--times", type=int, default=61, help="Markov times per graph (log-spaced, GRAPH_TIMES)")
+    p.add_argument("--min-pairs", type=int, default=3, help="levels seen in fewer half-pairs are not eligible")
+    p.add_argument("--jobs", type=int, default=10)
+    a = p.parse_args(argv)
+    pairs = sorted(f.name.removesuffix("_A.pkl") for f in a.dir.glob("*_A.pkl"))
+    paths = [str(a.dir / f"{b}_{h}.pkl") for b in pairs for h in "AB"]
+    with ProcessPoolExecutor(max_workers=a.jobs) as ex:
+        levels = dict(zip(paths, ex.map(_model_levels, [str(a.out)] * len(paths), paths,
+                                        [a.times] * len(paths), [a.restarts] * len(paths)), strict=True))
+    rows = []
+    for b in pairs:
+        la, lb = levels[str(a.dir / f"{b}_A.pkl")], levels[str(a.dir / f"{b}_B.pkl")]
+        ok = (la["labels"] > 0) & (lb["labels"] > 0)
+        base = {"pair": b, "K": la["K"]}
+        rows.append({**base, "graph": "fine", "n_groups": la["K"],
+                     "ari": adjusted_rand_score(la["labels"][ok], lb["labels"][ok])})
+        for g in la["graphs"]:
+            for n in sorted(set(la["graphs"][g]) & set(lb["graphs"][g])):
+                ca, cb = la["graphs"][g][n][la["labels"] - 1], lb["graphs"][g][n][lb["labels"] - 1]
+                rows.append({**base, "graph": g, "n_groups": n, "ari": adjusted_rand_score(ca[ok], cb[ok])})
+    df = pd.DataFrame(rows)
+    summary: dict = {"dir": str(a.dir), "pairs": len(pairs), "graphs": {}}
+    for g, d in df[df["graph"] != "fine"].groupby("graph"):
+        sel = one_se(d["n_groups"].to_numpy(), d["ari"].to_numpy(), min_count=a.min_pairs)
+        per_k = {str(k): one_se(dk["n_groups"].to_numpy(), dk["ari"].to_numpy(), min_count=1)
+                 for k, dk in d.groupby("K")}
+        summary["graphs"][g] = {"n_star": sel["k_star"], "best": sel["best"], "curve": sel["curve"], "per_K": per_k}
+        print(f"{g}: n* = {sel['k_star']} (best {sel['best']}); " + ", ".join(
+            f"{n}: {c['mean']:.2f}±{c['se']:.2f} ({c['n']})" for n, c in sel["curve"].items()), flush=True)
+    fine = df[df["graph"] == "fine"].groupby("K")["ari"].mean()
+    summary["fine"] = {str(k): round(v, 4) for k, v in fine.items()}
+    summary["rows"] = rows
+    (a.dir / "level_stability.json").write_text(json.dumps(summary, indent=1, default=float))

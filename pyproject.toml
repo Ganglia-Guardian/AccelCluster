@@ -25,6 +25,7 @@ ac-compare = "accelcluster.bench:compare_main"
 ac-review = "accelcluster.cli:review_main"
 ac-stability = "accelcluster.resolution:stability_main"
 ac-groups = "accelcluster.resolution:groups_main"
+ac-level-stability = "accelcluster.resolution:level_stability_main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]

@@ -141,7 +141,15 @@ bootstrap asks whether a grouping belongs to the data rather than to this sample
 optimal partition. Robust level = a plateau spanning ≥ 2 consecutive Markov times whose lowest bootstrap VI is a local
 minimum among plateaus, with ≥ 2 and < K\* groups. Report every robust level (there can be more than one).
 
+**A+B. Level stability (amendment 2026-11-03, replaces bootstrap VI as the selection criterion).** On dev30 the
+bootstrap VI was ~0 for most transition-graph plateaus (413 chunks), so it passed too many levels. Instead, every
+half-model from A is grouped (Markov stability, no bootstrap; for each group count n the partition with the longest
+plateau over Markov time), both halves' labels are mapped to their n-group partitions, and the ARI between halves is
+the stability of level n, the same criterion as A. Rule: **n\* = the largest n whose mean ARI (pooled over K and
+seeds) is within one SE of the best n**, among n seen in ≥ 3 half-pairs. Per graph. Markov time ranges: transition
+10⁻²–10³, kinematic 10⁻²–10⁵ (the kinematic graph has heavy self-loops and merges late). `ac-level-stability`.
+
 **C. Saturation check.** Run A on nested subsamples (fractions of blocks) up to the full data. K\* levelling off as N
 grows is the evidence that the vocabulary describes behaviour, not recording length.
 
-Outputs: `ac-stability` (A, C) and `ac-groups` (B) as wheel entry points; results logged in `docs/BENCHMARKS.md`.
+Outputs: `ac-stability` (A, C), `ac-groups` (B, one run) and `ac-level-stability` (A+B) as wheel entry points; results logged in `docs/BENCHMARKS.md`.
