@@ -343,7 +343,44 @@ states (half-model A states with vertical share > 1/3 and best-match Jaccard ≥
 tied; ties go to the higher mean fine ARI at K24. Candidates: legacy, legacy-nomed, world, world-nomed, rhythm. If
 legacy wins, the runner-up is confirmed against it. Scores: `~/ac-out/selection-4e.json`.
 
+### Results (queue 2026-11-04 14:09 → 11-05 08:30; hold-out vertical counts re-run after a fix, see below)
+
+| variant (data) | fine ARI K 16 / 24 / 64 | stable states K16 / K64 (windows, K16) | kinematic best n (ARI ± SE, pairs) | transition best n | vertical states K64, mean (per seed) |
+|---|---|---|---|---|---|
+| legacy (dev30) | 0.61 / 0.58 / 0.50 | 7.7 / 6.3 (36%) | 10 (0.78 ± 0.04, 12) | 3 | **7.3** (9, 8, 5) |
+| legacy, no median (dev30) | 0.51 / 0.44 / 0.43 | 6.3 / 4.0 (22%) | 10 (0.87 ± 0.02, 6) | 4 | 4.7 (6, 5, 3) |
+| world (dev30) | 0.66 / 0.67 / 0.53 | 5.0 / 8.0 | 23 (0.64, 3) | 13 | 3.0 (3, 3, 3) |
+| world, no median (dev30) | 0.63 / 0.71 / 0.51 | 4.0 / 8.3 | 23 (0.67, 3) | 2 | 2.0 (1, 4, 1) |
+| rhythm (dev30) | 0.55 / 0.49 / 0.43 | 3.0 / 1.7 (24%) | 23 (0.51 ± 0.03, 3) | 2 | 2.7 (3, 3, 2) |
+| legacy (hold-out, 185k) | 0.62 / 0.54 / 0.59 | 9.0 / **17.3** (45%) | 2 (degenerate, see 3); 5 (0.68), 11–12 (0.67) | 4 | **8.3** (9, 9, 7) |
+| legacy, no median (hold-out) | 0.52 / 0.53 / 0.51 | 8.7 / 14.3 (32%) | 13 (0.76 ± 0.08, 3) | 2 | 6.7 (7, 7, 6) |
+
+Selection (pre-registered rule): legacy 7.3 > legacy-nomed 4.7 > world 3.0 > rhythm 2.7 > world-nomed 2.0 → legacy
+won, so the runner-up legacy-nomed was confirmed against it. Wall: dev30 sweeps 1:49 / 2:02; hold-out 7:04 / 7:23
+(10 workers; 1.38 GB peak RSS per worker).
+
+Findings:
+1. **The legacy features stay best for the vertical readout, and that holds on held-out data**: 8.3 vs 6.7
+   reproducible vertical states at K64, higher in every seed. Legacy's dev30 count (7.3) replicates on the
+   hold-out (8.3), so it isn't a dev30 artefact.
+2. **The median filter helps the legacy features** (vertical 7.3 vs 4.7 on dev30, 8.3 vs 6.7 hold-out; fine ARI
+   higher at every K ≥ 16). This is the opposite of 4d, where dropping it slightly helped the world features. Keep it
+   for legacy.
+3. **Level-stability rule failure (not fixed):** on the legacy hold-out the "best" kinematic level is a degenerate
+   2-group split (one state, ≤ 1.6% of windows, vs the rest), whose ARI is ~1 by construction. Excluding it,
+   the ~11-group level reproduces at 0.67 (4 pairs), below full data (0.87) and dev30 (0.78). Proposed amendment:
+   ignore levels whose smallest group holds < 2% of windows.
+4. **Rhythm features did worst** on every readout (vertical 2.7; fine ARI ≤ 0.55; no coarse level). Adding 4
+   band-power histograms to the 8 world features doesn't isolate vertical bouts. Possible reasons (not tested): 12 × 8
+   bins dilute the CDF distance, and a 1 s context smears bout edges across the 0.3 s windows.
+5. **More data → more stable fine states** (hold-out legacy K64: 17.3 stable states vs 6.3 on dev30; K\* by 1-SE
+   = 64), as in the saturation run (C, finding 3). Fine vertical states need the full recordings, not dev30.
+- Bug fixed during this step: `fine_clusters.py` assumed every window of a part is present, so it crashed on the
+  hold-out (windows excluded). It now finds windows by start time; dev30 output is identical before and after.
+- Not measured: session accuracy, η², bout ratio for these variants.
+
 ## Open
+- Level stability: add a minimum group size (proposed 2% of windows) to exclude degenerate levels (4e, finding 3).
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.

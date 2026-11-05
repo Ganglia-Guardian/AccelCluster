@@ -289,3 +289,16 @@ Details and caveats: LABNOTES iteration 3, C.
 | world, median 7 | 0.54 / 0.66 / 0.67 / 0.61 / 0.55 / 0.53 | 24 | 8.3 (40%) | 23 (0.64, 3 pairs) |
 | world, no median | 0.44 / 0.63 / 0.71 / 0.63 / 0.58 / 0.51 | 24 | 11.0 (51%) | 23 (0.67, 3 pairs) |
 
+### dev30 + hold-out, 2026-11-05 — median filter, rhythm features, hold-out confirmation (LABNOTES 4e; commit 887fbcc)
+
+Hold-out = full minus the dev30 span of every part (`--exclude-from`, 184,949 windows). Vertical states = K64 states
+with vertical share > 1/3 and Jaccard ≥ 0.6, mean over 3 seeds (the pre-registered selection score).
+
+| variant | data | wall (10 workers) | fine ARI K 16 / 24 / 64 | stable states K64 | vertical states |
+|---|---|---|---|---|---|
+| legacy | dev30 | 2:30 (K 8–64, 9 values) | 0.61 / 0.58 / 0.50 | 6.3 | 7.3 |
+| legacy, no median | dev30 | 1:49 | 0.51 / 0.44 / 0.43 | 4.0 | 4.7 |
+| rhythm | dev30 | 2:02 | 0.55 / 0.49 / 0.43 | 1.7 | 2.7 |
+| legacy | hold-out | 7:04 (K 16/24/64) | 0.62 / 0.54 / 0.59 | 17.3 | **8.3** |
+| legacy, no median | hold-out | 7:23 | 0.52 / 0.53 / 0.51 | 14.3 | 6.7 |
+
