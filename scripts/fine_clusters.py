@@ -40,7 +40,7 @@ def window_kinematics(ds: Dataset) -> pd.DataFrame:
     opt = ProcessingOptions()
     rows = []
     for part in ds.parts:
-        _, raw = part.motion()
+        t, raw = part.motion()
         acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
         gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
         med = np.column_stack([_medfilt(acc[:, i], opt.medfilt) for i in range(3)])
@@ -50,18 +50,22 @@ def window_kinematics(ds: Dataset) -> pd.DataFrame:
         g = ga / np.linalg.norm(ga, axis=1, keepdims=True)
         av = (ba * g).sum(1)
         ah2 = (ba ** 2).sum(1) - av ** 2
-        n = len(raw) // WIN
+        w = ds.windows[ds.windows["part_id"] == part.part_id]
+        i0 = np.searchsorted(t, w["t_start"].to_numpy())  # this dataset's windows (hold-out sets have gaps)
+        if (np.abs(t[np.minimum(i0, len(t) - 1)] - w["t_start"].to_numpy()) > 1e-6).any():
+            raise ValueError(f"{part.part_id}: window starts not found in the cleaned samples")
+        idx = i0[:, None] + np.arange(WIN)
 
-        def r(x: np.ndarray, n: int = n) -> np.ndarray:
-            return x[: n * WIN].reshape(n, WIN, *x.shape[1:])
+        def r(x: np.ndarray, idx: np.ndarray = idx) -> np.ndarray:
+            return x[idx]
 
         rows.append(pd.DataFrame({
-            "part_id": part.part_id,
+            "window": w["window"].to_numpy(), "part_id": part.part_id,
             "pitch": r(-g[:, 0]).mean(1),
             "av2": r(av ** 2).mean(1), "ah2": r(ah2).mean(1),
             **{f"gyro_{ax}_sd": r(gm[:, i]).std(1) for i, ax in enumerate("xyz")},
         }))
-    k = pd.concat(rows, ignore_index=True)
+    k = pd.concat(rows, ignore_index=True).sort_values("window").reset_index(drop=True)
     if len(k) != len(ds.windows):
         raise ValueError(f"{len(k)} kinematic windows vs {len(ds.windows)} windows")
     return k
