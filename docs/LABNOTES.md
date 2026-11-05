@@ -379,8 +379,26 @@ Findings:
   hold-out (windows excluded). It now finds windows by start time; dev30 output is identical before and after.
 - Not measured: session accuracy, η², bout ratio for these variants.
 
+## Iteration 5 — fine-where-stable vocabulary (2026-11-05)
+
+- Amendment (SPEC "degenerate levels", commit 13016eb): level stability skips levels with > 98% of windows in one
+  group. First try, smallest group < 2%, rejected: it removed 381 of 394 kinematic levels on dev30 (rare states form
+  small groups). Re-run on all earlier dirs (cached levels; numbers in earlier sections are pre-amendment):
+
+  | data | kinematic best n (ARI, pairs) | kinematic n\* | transition best / n\* |
+  |---|---|---|---|
+  | dev30 legacy | 10 (0.78, 12) | 13 | 3 / 3 |
+  | full 0.125 / 0.25 / 0.5 | 8 / 11 / 11 | 9 / 12 / 11 | 2 / 3 / 2 |
+  | full 1 | 3 (0.87, 4 pairs); 11 (0.87, 9) | 16 | 2 / 12 |
+  | hold-out legacy | 14 (0.80, 7) | 14 | 4 / 4 |
+
+  The ~11–14-group kinematic level stands on full and hold-out data; the 1-SE pick remains noisy (low pair counts).
+- Run (SPEC D, rule fixed before fitting): `~/ac-out/queue-vocab.sh`, log `~/ac-out/queue-vocab.log`, started
+  2026-11-05. Full data, legacy features, K 64 / 80 / 96 × 3 seeds, then level stability, `fine_clusters.py
+  --vertical-k 96`, `scripts/vocabulary.py`. Smoke on dev30 K64 only: V = 28 vocabulary states, 7 vertical (8.9% of
+  windows).
+
 ## Open
-- Level stability: add a minimum group size (proposed 2% of windows) to exclude degenerate levels (4e, finding 3).
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
