@@ -149,6 +149,23 @@ the stability of level n, the same criterion as A. Rule: **n\* = the largest n w
 seeds) is within one SE of the best n**, among n seen in ≥ 3 half-pairs. Per graph. Markov time ranges: transition
 10⁻²–10³, kinematic 10⁻²–10⁵ (the kinematic graph has heavy self-loops and merges late). `ac-level-stability`.
 
+**Amendment 2026-11-05: degenerate levels.** A level with > 98% of the windows in one group (in either half) is
+skipped: on the full-minus-dev30 hold-out the "best" kinematic level was one near-empty state vs the rest, with ARI ~1
+by construction (LABNOTES 4e). `ac-level-stability --max-group 0.98` (default). A minimum-group-size rule (< 2%) was
+tried first and rejected: rare states form small kinematic groups, so it removed 99% of kinematic levels on dev30.
+
+**D. Fine-where-stable vocabulary (approved 2026-11-03; rule fixed 2026-11-05, before fitting).** For axis-specific
+behaviours (vertical-decline hypothesis), the fine states that reproduce matter more than one global K. On the full
+data, legacy features (LABNOTES 4e), run A at K ∈ {64, 80, 96}, 3 seeds. Clusterwise stability per state of half-model
+A = best-match Jaccard with half-model B (Hennig 2007 thresholds). Rule:
+1. K_v = the K with the most states at J ≥ 0.6 (mean over seeds); ties to the smaller K.
+2. Vocabulary model = half-model A of the seed with the most J ≥ 0.6 states at K_v.
+3. Keep states with J ≥ 0.6. Merge each other state into the kept state with the highest normalised kinematic
+   affinity W_ij / √(W_ii W_jj) (W as in B).
+4. Report per vocabulary state: usage, Jaccard, gravity-aligned vertical profile; and the vertical states (vertical
+   share > 1/3) among them.
+`scripts/vocabulary.py`.
+
 **C. Saturation check.** Run A on nested subsamples (fractions of blocks) up to the full data. K\* levelling off as N
 grows is the evidence that the vocabulary describes behaviour, not recording length.
 

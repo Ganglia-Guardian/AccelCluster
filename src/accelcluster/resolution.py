@@ -369,6 +369,12 @@ def groups_main(argv: list[str] | None = None) -> None:
 # ---------------------------------------------------------------- A+B: stability of coarse levels
 
 GRAPH_TIMES = {"transition": (-2.0, 3.0), "kinematic": (-2.0, 5.0)}  # log10 Markov time range per graph
+MAX_GROUP_SHARE = 0.98  # SPEC amendment 2026-11-05 (LABNOTES 4e, finding 3)
+
+
+def _max_group_share(groups: np.ndarray, n: int) -> float:
+    """Largest share of windows in any of the n groups (0-based group ids)."""
+    return float(np.max(np.bincount(groups, minlength=n)) / max(len(groups), 1))
 
 
 def partitions_by_size(scan: list[dict]) -> dict[int, np.ndarray]:
@@ -421,6 +427,8 @@ def level_stability_main(argv: list[str] | None = None) -> None:
     p.add_argument("--restarts", type=int, default=20)
     p.add_argument("--times", type=int, default=61, help="Markov times per graph (log-spaced, GRAPH_TIMES)")
     p.add_argument("--min-pairs", type=int, default=3, help="levels seen in fewer half-pairs are not eligible")
+    p.add_argument("--max-group", type=float, default=MAX_GROUP_SHARE,
+                   help="levels with more than this share of windows in one group (either half) are skipped")
     p.add_argument("--jobs", type=int, default=10)
     a = p.parse_args(argv)
     pairs = sorted(f.name.removesuffix("_A.pkl") for f in a.dir.glob("*_A.pkl"))
@@ -438,6 +446,8 @@ def level_stability_main(argv: list[str] | None = None) -> None:
         for g in la["graphs"]:
             for n in sorted(set(la["graphs"][g]) & set(lb["graphs"][g])):
                 ca, cb = la["graphs"][g][n][la["labels"] - 1], lb["graphs"][g][n][lb["labels"] - 1]
+                if max(_max_group_share(ca[ok], n), _max_group_share(cb[ok], n)) > a.max_group:
+                    continue  # degenerate level (nearly one group): ARI ~1 by construction
                 rows.append({**base, "graph": g, "n_groups": n, "ari": adjusted_rand_score(ca[ok], cb[ok])})
     df = pd.DataFrame(rows)
     summary: dict = {"dir": str(a.dir), "pairs": len(pairs), "graphs": {}}

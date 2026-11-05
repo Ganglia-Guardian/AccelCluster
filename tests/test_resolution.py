@@ -92,3 +92,10 @@ def test_partitions_by_size_keeps_longest_plateau():
     scan = [{"n_groups": 2, "partition": p} for p in (p1, p2, p2, p2, p1)] + [{"n_groups": 1, "partition": p3}]
     out = partitions_by_size(scan)
     assert (out[2] == p2).all() and set(out) == {1, 2}
+
+
+def test_max_group_share_flags_degenerate_levels():
+    from accelcluster.resolution import _max_group_share
+
+    assert _max_group_share(np.array([0] * 99 + [1]), 2) == 0.99
+    assert _max_group_share(np.array([0, 1, 2, 2]), 4) == 0.5
