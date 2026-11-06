@@ -398,10 +398,37 @@ Findings:
   --vertical-k 96`, `scripts/vocabulary.py`. Smoke on dev30 K64 only: V = 28 vocabulary states, 7 vertical (8.9% of
   windows).
 
+## Iteration 4f — wireless board orientation confirmed (2026-11-06)
+
+Source: lab slides "10/6/2025" (annotated photos, wired/wireless × OF-SB/3D arena; a "corrected for fiber" version;
+a hand sketch). Recording setup used here: wireless, 3D arena.
+- **Board 1 photo (identical in both slide versions):** board upright on the head; +x into the head (forward-down),
+  +z back-up, +y toward the animal's right. Right-handed check: x = ventral, z = posterior ⇒ y = right. ✓
+- **Data agree on the axes and the x sign:** mean gravity direction (specific force, points up) on −x (−0.56…−0.83)
+  ⇒ +x ventral; ~0 on y over hours while tilt moves gravity in the x–z plane ⇒ y lateral, z AP; gyro y (pitch) has the
+  largest SD.
+- **Sign of z from data: inconclusive.** Horizontal acceleration along z vs video centroid speed change gives small,
+  lag-dependent correlations (−0.04…−0.18 at lag 0, +0.02…+0.14 one to two windows earlier; y ≈ 0 at all lags, which
+  does confirm z as AP). Head-leads-body timing and the 0.5 Hz high-pass make this test ambiguous. z sign rests on the
+  photo.
+- **Board 5 conflicts:** x+ up in the corrected slide, y+ toward the body in the original; both disagree with the data.
+  Not used. Which board each recording used is unknown (ask).
+- Side finding: centroid speed has tracking jumps (p99 up to 6,500 px/s, max 30,000 px/s in open-arena parts). With
+  those, IMU movement vs speed has Pearson r ≈ 0; rank correlation 0.19–0.61 peaking at lag 0, so **IMU–video sync is
+  fine** but speed needs outlier removal before use (η² and bout metrics so far used raw speed).
+- `axes.py`: wireless = AP z (+z posterior), DV x (+x ventral), lateral y (+y right), confirmed. Wired still from MATLAB
+  comments. No recomputation needed: world features use only the lateral axis index (unchanged, y); signs only flip
+  the sign of w_pitch/w_roll (positive w_pitch = rotation about +y = nose-up with +y right).
+- **What the legacy wireless features measure, given this mapping:** −x_GA = cosine of head tilt from upright
+  (not AP pitch); −z raw = AP gravity + AP acceleration, i.e. head pitch (+ = nose-up) mixed with forward/back
+  acceleration; −gyro z = rotation about the AP axis = **roll rate, not yaw**; log‖BA‖ = movement. MATLAB's intended
+  set (pitch, DV acceleration, yaw) isn't what's computed for this board.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
 - Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
-- Axes: confirm board orientation and mounting site with the lab (iteration 4c).
+- Axes: which board (1 or 5) each recording used; wired mapping still unconfirmed (4f).
+- Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).
