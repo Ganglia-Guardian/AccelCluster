@@ -411,8 +411,14 @@ a hand sketch). Recording setup used here: wireless, 3D arena.
   lag-dependent correlations (−0.04…−0.18 at lag 0, +0.02…+0.14 one to two windows earlier; y ≈ 0 at all lags, which
   does confirm z as AP). Head-leads-body timing and the 0.5 Hz high-pass make this test ambiguous. z sign rests on the
   photo.
-- **Board 5 conflicts:** x+ up in the corrected slide, y+ toward the body in the original; both disagree with the data.
-  Not used. Which board each recording used is unknown (ask).
+- **Board 5 annotations conflict:** x+ up in the corrected slide, y+ toward the body in the original; both disagree
+  with the data. Boards 1 and 5 are the same hardware (different units, user 2026-11-06), so this is an annotation
+  error, not a different mounting; board 1's annotation is used.
+- **Wired (left column of the slides; no wired recordings to check):** OF/SB photo, same in all versions: board
+  upright on the side of the head, +x back along the body, +z up, +y toward the camera = animal's right; right-handed
+  check passes ⇒ x = AP (+x posterior), z = DV (+z dorsal), y = lateral (+y right). MATLAB WiredTJT comments (y = DV)
+  disagree. Wired 3D arena: board mounted flatter, annotations differ between slide versions (y+ along the body in
+  two; x/y swapped in the third; the hand sketch has +z up) → unresolved; may need its own axis-map entry.
 - Side finding: centroid speed has tracking jumps (p99 up to 6,500 px/s, max 30,000 px/s in open-arena parts). With
   those, IMU movement vs speed has Pearson r ≈ 0; rank correlation 0.19–0.61 peaking at lag 0, so **IMU–video sync is
   fine** but speed needs outlier removal before use (η² and bout metrics so far used raw speed).
@@ -430,5 +436,5 @@ a hand sketch). Recording setup used here: wireless, 3D arena.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
 - Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
-- Axes: which board (1 or 5) each recording used; wired mapping still unconfirmed (4f).
+- Axes: wired 3D-arena mounting unresolved; wired mapping not checked against data (no wired recordings) (4f).
 - Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).

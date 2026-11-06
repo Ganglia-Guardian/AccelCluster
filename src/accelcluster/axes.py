@@ -6,8 +6,8 @@ into pitch and roll. Everything mapping-related lives here, so a confirmed mount
 
 Status (LABNOTES iteration 4c, 4f): wireless confirmed 2026-11-06 from the lab's annotated photos (10/6/2025 slides,
 wireless 3D arena, board 1) together with the data: x = DV (+x ventral, into the head), z = AP (+z posterior),
-y = lateral (+y right); right-handed. The MATLAB comments (x = AP, z = DV) are wrong for this board. Wired: from MATLAB
-comments only, unconfirmed.
+y = lateral (+y right); right-handed. The MATLAB comments (x = AP, z = DV) are wrong for this board. Wired (OF/SB
+photo only, no data check): x = AP (+x posterior), z = DV (+z dorsal), y = lateral (+y right); unconfirmed.
 """
 
 from __future__ import annotations
@@ -33,10 +33,13 @@ class AxisMap:
 
 
 AXIS_MAPS: dict[str, AxisMap] = {
-    # findFeaturesWiredTJT: x_GA "anterior-posterior", y (acc y negated in processData) "dorsal-ventral",
-    # gyro y = rotation about DV. Signs not documented (all +1 placeholders).
-    "wired": AxisMap(ap=(0, 1), dv=(1, 1), lateral=(2, 1),
-                     source="MATLAB findFeaturesWiredTJT comments; signs undocumented"),
+    # Lab photos (wired, OF/SB, slide "10/6/2025", all versions agree): board upright on the side of the head, +x back
+    # along the body, +z up, +y toward the camera = the animal's right; right-handed check passes. MATLAB
+    # findFeaturesWiredTJT comments (x = AP, y = DV) disagree on DV. Wired 3D-arena annotations differ between slide
+    # versions (board mounted flatter; y along the body in two, x/y swapped in the third), so 3D wired may need its own
+    # entry. No wired recordings available to check against data.
+    "wired": AxisMap(ap=(0, -1), dv=(2, 1), lateral=(1, -1),
+                     source="lab photos 10/6/2025 (wired OF/SB) only; 3D-arena wired unresolved; no data check"),
     # Lab photos (wireless, 3D arena, board 1; slide "10/6/2025"): board upright on the head, +x into the head and
     # forward-down, +z back-up, +y to the animal's right. Data (dev30, all parts): mean gravity on -x (-0.56...-0.83),
     # ~0 on y, tilt in the x-z plane, gyro y (pitch) largest -> agree. Board 5 annotations conflict between slide
