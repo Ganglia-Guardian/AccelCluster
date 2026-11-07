@@ -397,6 +397,21 @@ Findings:
   2026-11-05. Full data, legacy features, K 64 / 80 / 96 × 3 seeds, then level stability, `fine_clusters.py
   --vertical-k 96`, `scripts/vocabulary.py`. Smoke on dev30 K64 only: V = 28 vocabulary states, 7 vertical (8.9% of
   windows).
+- Result (finished 2026-11-06, 31:53 wall at 10 workers; fits 16–53 CPU-h per K96 pair):
+  - Fine ARI is flat: K64 / 80 / 96 = 0.53 / 0.52 / 0.51 (SE 0.02–0.03); 1-SE K\* = 96, best 64. Fine K is not
+    identified by agreement.
+  - States at J ≥ 0.6: 22.7 / 34.0 / 38.7; at J ≥ 0.75: 10.7 / 18.7 / 18.3. The strictly stable count plateaus at
+    ~18 from K80. Only ~11–13% of windows sit in J ≥ 0.75 states.
+  - Vertical states (share > 1/3, J ≥ 0.6) at K96: 11, 9, 14 per seed (mean 11.3, vs hold-out K64 8.3).
+  - Level stability on these models: kinematic n\* = 16 (ARI 0.93 ± 0.01, 4 pairs); 12–16 groups all ≥ 0.86 with
+    4–6 pairs; 11 = 0.73 (8 pairs). Transition n\* = 4 (0.88, 9 pairs). The 11–16 mid-level agrees with saturation
+    and hold-out.
+  - Vocabulary (rule D): K_v = 96, model n_states96_seed2. V = 45 states (51 merged into them), 14 vertical,
+    covering 10.1% of windows. The vertical states are rare (0.1–2.4% each), mostly single unmerged K96 states
+    with high J (0.64–0.95). Several have pitch < 0 (head-down tilt). The two highest-energy ones (v31, v43;
+    dyn RMS ≈ 0.68 g, vertical share 0.50–0.57) are the obvious candidates for jumps or rears; this needs video.
+  - Caveat: the vocabulary is half-model A only. Its states' J values come from the A/B match, so V is itself a
+    split-half quantity, not a third replication.
 
 ## Iteration 4f — wireless board orientation confirmed (2026-11-06)
 

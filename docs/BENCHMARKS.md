@@ -302,3 +302,18 @@ with vertical share > 1/3 and Jaccard ≥ 0.6, mean over 3 seeds (the pre-regist
 | legacy | hold-out | 7:04 (K 16/24/64) | 0.62 / 0.54 / 0.59 | 17.3 | **8.3** |
 | legacy, no median | hold-out | 7:23 | 0.52 / 0.53 / 0.51 | 14.3 | 6.7 |
 
+
+### full, 2026-11-06 — fine K 64–96 and fine-where-stable vocabulary (LABNOTES iteration 5; commit 13016eb)
+
+`ac-stability` K 64 / 80 / 96 × 3 seeds, legacy features, full data (227k windows); `ac-level-stability`;
+`scripts/fine_clusters.py --vertical-k 96`; `scripts/vocabulary.py`. Wall 31:53 at 10 workers; 2.0 GB peak RSS per
+worker; one half-model fit takes 8–26 h at K96.
+
+| K | fine ARI (mean ± SE) | states J ≥ 0.6 | states J ≥ 0.75 | windows in J ≥ 0.75 states |
+|---|---|---|---|---|
+| 64 | 0.53 ± 0.03 | 22.7 | 10.7 | 13% |
+| 80 | 0.52 ± 0.02 | 34.0 | 18.7 | 13% |
+| 96 | 0.51 ± 0.03 | 38.7 | 18.3 | 11% |
+
+Kinematic n\* = 16 (0.93, 4 pairs); transition n\* = 4 (0.88). Vocabulary: K_v = 96, V = 45, 14 vertical states,
+10.1% of windows.
