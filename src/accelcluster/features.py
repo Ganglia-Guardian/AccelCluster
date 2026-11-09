@@ -39,7 +39,7 @@ class ProcessingOptions:
     arena: Literal["3d", "of_sb"] = "3d"
     connection: Literal["wireless", "wired"] = "wireless"
     feature_set: Literal["legacy", "world", "rhythm"] = "legacy"  # LABNOTES iteration 4 (F2; rhythm = F3)
-    lateral_axis: int | None = None  # device axis nearest the body's lateral axis; None = axes.AXIS_MAPS[connection]
+    lateral_axis: int | None = None  # device axis nearest body lateral; None = axes.axis_map(connection, arena)
     world_bins: int = 8  # quantile bins per world feature
 
 
@@ -152,7 +152,7 @@ def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     Same median filter and gravity split as the legacy chain. ĝ = GA/‖GA‖ (unit gravity direction in device axes):
     g_x, g_y, g_z = orientation (no angle wrap); a_vert = BA·ĝ; a_horiz = ‖BA − a_vert ĝ‖; w_yaw = ω·ĝ (rotation
     about world vertical). The rest of ω is split about the horizontal lateral axis l (``lateral_axis``, default
-    from ``axes.AXIS_MAPS[connection]``, projected off ĝ): w_pitch = ω·l, w_roll = ω·(ĝ × l). All but the
+    from ``axes.axis_map(connection, arena)``, projected off ĝ): w_pitch = ω·l, w_roll = ω·(ĝ × l). All but the
     pitch/roll split are independent of how the device sits on the animal, except through the per-axis median
     filter, which is nonlinear (use ``medfilt="none"`` for exact invariance).
     """
@@ -166,9 +166,9 @@ def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     a_v = (ba * g).sum(1)
     a_h = np.linalg.norm(ba - a_v[:, None] * g, axis=1)
     w_yaw = (w * g).sum(1)
-    from .axes import AXIS_MAPS
+    from .axes import axis_map
 
-    li = opt.lateral_axis if opt.lateral_axis is not None else AXIS_MAPS[opt.connection].lateral[0]
+    li = opt.lateral_axis if opt.lateral_axis is not None else axis_map(opt.connection, opt.arena).lateral[0]
     e = np.zeros(3)
     e[li] = 1.0
     lat = e - g[:, [li]] * g

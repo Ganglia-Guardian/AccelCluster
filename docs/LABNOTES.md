@@ -445,11 +445,34 @@ a hand sketch). Recording setup used here: wireless, 3D arena.
   acceleration; −gyro z = rotation about the AP axis = **roll rate, not yaw**; log‖BA‖ = movement. MATLAB's intended
   set (pitch, DV acceleration, yaw) isn't what's computed for this board.
 
+## Iteration 4g — wired 3D-arena board orientation (2026-11-09)
+
+Source: WEAR sensor "Orientation of Axes" v1.1 (Champalimaud; printed copy with the lab's handwritten notes) and the
+user's description of the wired 3D-arena mounting.
+- **Datasheet, wired board (Fig. 2-1):** +z out of the MPU-9250 chip face; +y in the board plane toward the Omnetics
+  connector; +x in-plane, right-handed. Fig. 2-2 (magnetometer: +x toward the connector) agrees, by the usual
+  MPU-9250 swap.
+- **Mounting (user, 2026-11-09):** board in the frontal plane, chip facing the snout, connector up ⇒ **z = AP
+  (+z anterior), y = DV (+y dorsal), x = lateral (+x left)**. Right-handed check: y × z = x ⇒ dorsal × anterior =
+  left ✓.
+- **Handwritten notes:** their rows are AP / DV / ML. Jonathan's wireless column (Z, X, Y) matches the confirmed
+  wireless map. Zirong's wired column (X, Y, Z, with "?") agrees on DV = y only. Its signs ("wired x ↔ wireless −z",
+  then "−y") don't form a right-handed set; superseded by the user's description.
+- **Legacy Wired3D features under this map** (MATLAB flips acc y): y_GA = −cos(tilt from upright); z raw = AP
+  gravity + AP acceleration (+ = nose-up); gz = rotation about AP = **roll rate**; log‖BA‖ = movement. So these are
+  the same quantities as the wireless legacy set, with the tilt term's sign flipped. That matters for the fixed
+  hardHist edges if wired and wireless data are ever mixed.
+- `axes.py`: new `ARENA_AXIS_MAPS[("wired", "3d")]` and `axis_map(connection, arena)`; world features use it for the
+  lateral axis (wired 3D: x; was y). The existing wired OF/SB entry is unchanged. A test checks that every map is
+  right-handed. Nothing recomputed: all data so far are wireless. Unconfirmed until a wired recording is checked:
+  mean y ≈ +1 g; rearing moves gravity onto +z; the x mean stays ≈ 0.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
 - Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
-- Axes: wired 3D-arena mounting unresolved; wired mapping not checked against data (no wired recordings) (4f).
+- Axes: wired 3D-arena mounting from datasheet + description (4g); wired maps not checked against data (no wired
+  recordings).
 - Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).

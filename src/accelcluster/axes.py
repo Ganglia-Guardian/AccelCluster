@@ -7,7 +7,9 @@ into pitch and roll. Everything mapping-related lives here, so a confirmed mount
 Status (LABNOTES iteration 4c, 4f): wireless confirmed 2026-11-06 from the lab's annotated photos (10/6/2025 slides,
 wireless 3D arena, board 1) together with the data: x = DV (+x ventral, into the head), z = AP (+z posterior),
 y = lateral (+y right); right-handed. The MATLAB comments (x = AP, z = DV) are wrong for this board. Wired (OF/SB
-photo only, no data check): x = AP (+x posterior), z = DV (+z dorsal), y = lateral (+y right); unconfirmed.
+photo only, no data check): x = AP (+x posterior), z = DV (+z dorsal), y = lateral (+y right); unconfirmed. Wired 3D
+arena (WEAR datasheet + user description 2026-11-09, no data check): z = AP (+z anterior), y = DV (+y dorsal),
+x = lateral (+x left); unconfirmed. Look maps up with ``axis_map(connection, arena)``.
 """
 
 from __future__ import annotations
@@ -47,6 +49,21 @@ AXIS_MAPS: dict[str, AxisMap] = {
     "wireless": AxisMap(ap=(2, -1), dv=(0, -1), lateral=(1, -1),
                         source="lab photos 10/6/2025 (wireless 3D, board 1) + data; LABNOTES 4f", confirmed=True),
 }
+
+# Arena-specific mountings that differ from the connection's default (LABNOTES 4g).
+ARENA_AXIS_MAPS: dict[tuple[str, str], AxisMap] = {
+    # WEAR sensor datasheet v1.1 Fig. 2-1 (wired): +z out of the chip face, +y in-plane toward the Omnetics connector,
+    # +x in-plane, right-handed. User (2026-11-09): in the 3D arena the board sits in the frontal plane, chip facing the
+    # snout, connector up => +z anterior, +y dorsal, +x = y × z = left. Matches the lab's handwritten wired column
+    # (AP x, DV y, ML z) on DV only. No wired recordings to check against data.
+    ("wired", "3d"): AxisMap(ap=(2, 1), dv=(1, 1), lateral=(0, 1),
+                             source="WEAR datasheet v1.1 + user description 2026-11-09; no data check"),
+}
+
+
+def axis_map(connection: str, arena: str) -> AxisMap:
+    """Device-to-body map for a board in an arena; arena-specific entries override the connection default."""
+    return ARENA_AXIS_MAPS.get((connection, arena), AXIS_MAPS[connection])
 
 
 def load_connection_map(path: Path | None) -> dict[str, str]:

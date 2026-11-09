@@ -120,14 +120,17 @@ def test_quantile_edges_give_equal_mass_bins():
 
 
 def test_connection_map_and_axis_maps():
-    from accelcluster.axes import AXIS_MAPS, connection_of
+    from accelcluster.axes import ARENA_AXIS_MAPS, AXIS_MAPS, axis_map, connection_of
 
     m = {r"wired_": "wired", r"3d_arena": "wireless"}
     assert connection_of("021125_20_wired_open_arena", m, "wireless") == "wired"
     assert connection_of("021125_20_3D_arenaL_061025", m, "wired") == "wireless"
     assert connection_of("other", m, "wireless") == "wireless"
-    for am in AXIS_MAPS.values():  # each body axis on a distinct device axis
+    for am in [*AXIS_MAPS.values(), *ARENA_AXIS_MAPS.values()]:  # distinct device axes, right-handed body frame
         assert sorted([am.ap[0], am.dv[0], am.lateral[0]]) == [0, 1, 2]
+        a, d, left = (sign * np.eye(3)[i] for i, sign in (am.ap, am.dv, am.lateral))
+        assert np.allclose(np.cross(a, left), d)
+    assert axis_map("wired", "3d").lateral[0] == 0 and axis_map("wired", "of_sb") is AXIS_MAPS["wired"]
 
 
 def test_rhythm_features_pick_the_band_of_a_vertical_oscillation():
