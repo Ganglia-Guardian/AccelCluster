@@ -31,12 +31,13 @@ def grid(ds: Dataset, frames: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {p.part_id: frames[p.part_id][::GRID_FRAMES] for p in ds.parts}
 
 
-def _grid_speed(ds: Dataset) -> dict[str, np.ndarray]:
-    """Video centroid speed (px/s) over each 0.3 s grid step; NaN if no tracking."""
+def _grid_speed(ds: Dataset, raw: bool = False) -> dict[str, np.ndarray]:
+    """Video centroid speed (px/s) over each 0.3 s grid step; NaN if no tracking. Uses the cleaned track
+    (``Part.centroid``, tracker jumps removed) unless ``raw``, which reproduces results before 2026-11-17."""
     out = {}
     for p in ds.parts:
         n = len(p.frame_t[::GRID_FRAMES])
-        c = p.centroid
+        c = p.centroid_raw if raw else p.centroid
         if c is None:
             out[p.part_id] = np.full(n, np.nan)
             continue

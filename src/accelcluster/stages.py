@@ -61,11 +61,17 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
     return parts
 
 
-def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, fps: float = 30.0) -> np.ndarray:
-    """Mean video-tracked centroid speed (px/s) over each window's frames [f0, f1). NaN if unavailable."""
+def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, fps: float = 30.0,
+                    clean: bool = True) -> np.ndarray:
+    """Mean video-tracked centroid speed (px/s) over each window's frames [f0, f1). NaN if unavailable.
+    ``clean``: remove tracker jumps first (``tracking.clean_track``; outputs before 2026-11-17 used the raw track)."""
     if centroid_csv is None:
         return np.full(len(f0), np.nan)
     xy = pd.read_csv(centroid_csv, header=None, usecols=[4, 5]).to_numpy(float)
+    if clean:
+        from .tracking import clean_track
+
+        xy = clean_track(xy)[0]
     step = np.r_[np.nan, np.hypot(*np.diff(xy, axis=0).T)]
     cs = np.r_[0.0, np.cumsum(np.nan_to_num(step))]
     valid = np.r_[0, np.cumsum(np.isfinite(step))]

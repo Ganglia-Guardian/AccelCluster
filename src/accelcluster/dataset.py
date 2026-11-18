@@ -19,6 +19,7 @@ import pandas as pd
 from . import harp
 from .distance import cdf_transform
 from .features import BIN_COUNTS, clean_motion
+from .tracking import clean_track
 
 FPS = 30
 GRID_FRAMES = 9  # 0.3 s evaluation grid = one MATLAB window
@@ -56,10 +57,17 @@ class Part:
         return cm.t, cm.raw
 
     @cached_property
-    def centroid(self) -> np.ndarray | None:
+    def centroid_raw(self) -> np.ndarray | None:
+        """Video-tracked centroid (x, y px) per frame, as the tracker wrote it."""
         if self.centroid_csv is None:
             return None
         return pd.read_csv(self.centroid_csv, header=None, usecols=[4, 5]).to_numpy(float)
+
+    @cached_property
+    def centroid(self) -> np.ndarray | None:
+        """Centroid with tracker jumps removed (``tracking.clean_track``); NaN where the position is unknown."""
+        raw = self.centroid_raw
+        return None if raw is None else clean_track(raw)[0]
 
 
 class Dataset:
