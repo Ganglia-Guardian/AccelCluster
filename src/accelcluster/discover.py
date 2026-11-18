@@ -33,13 +33,32 @@ class Part:
         return {k: (str(v) if isinstance(v, Path | datetime) else v) for k, v in d.items()}
 
 
-def _one(folder: Path, pattern: str, exclude: str | None = None) -> Path | None:
+MATCH_S = 5.0  # companion files of one acquisition are named within a second or two of its Harp log
+
+
+def _one(folder: Path, pattern: str, exclude: str | None = None, harp_time: datetime | None = None,
+         shared: bool = False) -> Path | None:
+    """The file matching ``pattern`` that belongs to the Harp log started at ``harp_time``.
+
+    One candidate in a folder with one Harp log: that file. Otherwise the candidate whose ISO time is within
+    ``MATCH_S`` of ``harp_time``; with ``shared`` (several Harp logs in the folder) a log with no candidate that close
+    gets None rather than another acquisition's file.
+    """
     hits = sorted(p for p in folder.glob(pattern) if not p.name.startswith("._"))
     if exclude:
         hits = [p for p in hits if exclude not in p.name]
-    if len(hits) > 1:
-        raise ValueError(f"{folder}: expected at most one {pattern}, found {[h.name for h in hits]}")
-    return hits[0] if hits else None
+    if not hits:
+        return None
+    if len(hits) == 1 and not shared:
+        return hits[0]
+    near = [p for p in hits if harp_time is not None and ISO_RE.search(p.name)
+            and abs((_iso_time(p.name) - harp_time).total_seconds()) <= MATCH_S]
+    if len(near) == 1:
+        return near[0]
+    if not near and shared:
+        return None
+    raise ValueError(f"{folder}: can't tell which {pattern} belongs to the Harp log of {harp_time}: "
+                     f"{[h.name for h in hits]}")
 
 
 def _iso_time(name: str) -> datetime:
@@ -50,26 +69,33 @@ def _iso_time(name: str) -> datetime:
 
 
 def discover(root: str | Path) -> list[Part]:
+    """Parts under a mouse folder. A folder holding several Harp logs (two acquisitions saved together) gives one
+    part per log, its ``part_id`` suffixed with the log's ISO time; companion files are matched by that time."""
     root = Path(root)
     parts = []
-    for harp in root.rglob("Harp-Motion*.bin"):
-        if harp.name.startswith("._"):
-            continue
+    harps = [h for h in root.rglob("Harp-Motion*.bin") if not h.name.startswith("._")]
+    per_folder: dict[Path, int] = {}
+    for h in harps:
+        per_folder[h.parent] = per_folder.get(h.parent, 0) + 1
+    for harp in harps:
         folder = harp.parent
         rel = folder.relative_to(root)
         if rel == Path("."):
             raise ValueError("data root must be the mouse folder containing recording folders")
+        start = _iso_time(harp.name)
+        shared = per_folder[folder] > 1
+        pid = "__".join(rel.parts) + (f"__{start:%Y-%m-%dT%H_%M_%S}" if shared else "")
         parts.append(
             Part(
-                part_id="__".join(rel.parts),
+                part_id=pid,
                 recording=rel.parts[0],
                 path=folder,
-                start=_iso_time(harp.name),
+                start=start,
                 harp_bin=harp,
-                gh_video=_one(folder, "gh_20*.avi"),
-                gh_trackcrop=_one(folder, "gh_trackcrop*.avi"),
-                gh_timestamps=_one(folder, "gh_timestamps_20*.csv"),
-                centroid=_one(folder, "mouse_centroid*.csv"),
+                gh_video=_one(folder, "gh_20*.avi", harp_time=start, shared=shared),
+                gh_trackcrop=_one(folder, "gh_trackcrop*.avi", harp_time=start, shared=shared),
+                gh_timestamps=_one(folder, "gh_timestamps_20*.csv", harp_time=start, shared=shared),
+                centroid=_one(folder, "mouse_centroid*.csv", harp_time=start, shared=shared),
             )
         )
     if not parts:

@@ -32,12 +32,12 @@ def _inside(a: Path, b: Path) -> bool:
 
 
 def files_to_stage(src: Path, video: bool) -> list[Path]:
-    out = []
+    out: dict[Path, None] = {}  # ordered and de-duplicated: never copy one file from two threads
     for p in discover(src):
-        out += [f for f in (p.harp_bin, p.gh_timestamps, p.centroid) if f is not None]
-        if video and p.gh_trackcrop is not None:
-            out.append(p.gh_trackcrop)
-    return out
+        for f in (p.harp_bin, p.gh_timestamps, p.centroid, p.gh_trackcrop if video else None):
+            if f is not None:
+                out[f] = None
+    return list(out)
 
 
 def _is_current(f: Path, target: Path) -> bool:
