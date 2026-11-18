@@ -519,10 +519,47 @@ Readouts:
 Rule: adopt `legacy-animal` over `legacy` if it raises F and V by more than 1 SE each and doesn't lower A by more than
 1 SE. `world` is compared the same way. Confirm the choice on wildtype round 2 (wildtype_062425) before MitoPark.
 
+### Results (2026-11-18 night; lab PC; `scripts/mounting_test.py`, BENCHMARKS "mounting test")
+
+Per-animal rotation angles to the cohort mean gravity: median 14°, max 43.5° (round 1). Chance = 0.2.
+
+| variant | round 1 (18 mice): F / V / A | round 2 (13 mice): F / V / A |
+|---|---|---|
+| legacy | 0.283 ± 0.011 / 0.315 ± 0.027 / 0.572 ± 0.029 | 0.284 ± 0.017 / 0.303 ± 0.018 / 0.578 ± 0.032 |
+| legacy-animal | 0.291 / 0.332 / 0.607 | 0.313 / 0.327 / 0.529 |
+| legacy-recording | 0.296 / 0.282 / 0.609 | 0.306 / 0.307 / 0.545 |
+| world | 0.286 / 0.248 / 0.358 | 0.383 / 0.317 / 0.526 |
+
+Paired differences vs legacy (diff ± SE): legacy-animal F +0.008 ± 0.011 / +0.029 ± 0.011, V +0.017 ± 0.014 /
++0.024 ± 0.014, A +0.035 / −0.049 (base SE 0.029 / 0.032).
+- **Decision (rule as registered): no variant passes in either round; legacy features stay.** legacy-animal fails
+  F in round 1 and A in round 2. world fails V and A in round 1 (A 0.36 vs 0.57) although its round-2 F is highest.
+- Read: per-animal alignment helps cross-animal arena classification a little and consistently (F and V up in both
+  rounds), but not by more than the noise, and its effect on cross-animal reproducibility flips sign between
+  rounds. Mounting offsets are not the main limit on generalising across animals at this resolution (all variants
+  0.25–0.38 vs chance 0.2). Per-recording alignment (removes posture too) is no better.
+- Data caveats: round 1 was decoded before the discover fixes (fccc3a7): 2 Harp logs counted twice, 4 parts of
+  022825_22 without an arena (left out of F/V). Round 2 used them (3 copied logs skipped); mouse 011725_7 ("found
+  dead" folder, one session) not included. Round 2 alone fails the rule, so the decision doesn't depend on round 1.
+- MitoPark note: two cohort-1 MitoPark mice average +31° vs controls ~0°. Whether that is mounting or posture can't
+  be told from means; if alignment is revisited, take each animal's reference from its earliest weeks.
+
+## Session drift (handoff item 5; 2026-11-18, `scripts/session_drift.py`)
+
+Wildtype round 1 (18 mice, 74 recordings ≥ 60 min; round-1 legacy vocabulary K24): early (first third) vs late (last
+third) 30 s chunks, leave-one-session-out logistic classification: balanced accuracy **0.664** vs null p95 0.502
+(p ≤ 0.01, 100 permutations). Share of still windows (|BA| < 0.05 g) by 10 min of session time: 0.14 (0–10 min),
+0.23 (20), 0.30 (40–50), 0.41 (100), 0.45 (150–160), 0.53 (190–210), ~0.5–0.58 at 4 h.
+- Behaviour drifts the same way in every session: mice rest more and more as a session goes on (still share
+  ~4× from the first 10 min to 3–4 h). This explains why whole-session accuracy dropped vs dev30's middle 30 min
+  (iteration 2): whole sessions mix an active start with a rest-dominated end.
+- Consequence for MitoPark (2 h sessions): compare matched time windows (e.g. the first 30–60 min of each session) or
+  model time-in-session; otherwise session length and activity decline confound week and genotype effects.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
-- Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
+- Session accuracy drop with whole sessions: explained by within-session drift toward rest (Session drift, 2026-11-18).
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
 - Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
 - Axes: wired 3D-arena mounting from datasheet + description (4g); wired maps not checked against 3D-arena data (4h:

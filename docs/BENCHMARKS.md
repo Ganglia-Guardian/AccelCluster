@@ -380,3 +380,20 @@ Centroid-speed η² of every saved run, raw → clean (permutation null p99 unch
 
 All 31 runs: `ac-out-vega/rescored_speed_2026-11-17.tsv` (lab PC). η² rises with K (compare at matched K, Traps).
 Bout ratio and entropy rate don't use speed and are unchanged.
+
+### wildtype rounds 1 + 2, 2026-11-18 — mounting test (LABNOTES 4i; `scripts/mounting_test.py`)
+
+Leave-one-animal-out arena classification (5 arenas, chance 0.2) from 30 s chunks: F = mean window histograms, V = usage
+of an hmm_windows K24 vocabulary (25% of 5-min blocks, 2 inits, scaling); A = ARI between vocabularies fitted on
+disjoint halves of the animals (3 splits). Mean ± SE over held-out animals (F, V) or splits (A).
+
+| variant | R1 F | R1 V | R1 A | R2 F | R2 V | R2 A |
+|---|---|---|---|---|---|---|
+| legacy | 0.283 ± 0.011 | 0.315 ± 0.027 | 0.572 ± 0.029 | 0.284 ± 0.017 | 0.303 ± 0.018 | 0.578 ± 0.032 |
+| legacy-animal | 0.291 ± 0.016 | 0.332 ± 0.023 | 0.607 ± 0.042 | 0.313 ± 0.017 | 0.327 ± 0.016 | 0.529 ± 0.020 |
+| legacy-recording | 0.296 ± 0.020 | 0.282 ± 0.021 | 0.609 ± 0.044 | 0.306 ± 0.013 | 0.307 ± 0.013 | 0.545 ± 0.018 |
+| world | 0.286 ± 0.012 | 0.248 ± 0.020 | 0.358 ± 0.011 | 0.383 ± 0.021 | 0.317 ± 0.016 | 0.526 ± 0.015 |
+
+Round 1: 18 mice, 3.52 M windows (~293 h); round 2: 13 mice. Wall time: round 1 75 min, round 2 63 min (28 fits each,
+12 workers). No variant passes the pre-registered rule in either round; legacy stays. Results JSON:
+`ac-out/wt1/mounting_test.json`, `ac-out/wt2/mounting_test.json` (lab PC).
