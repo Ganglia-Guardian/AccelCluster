@@ -170,3 +170,60 @@ A = best-match Jaccard with half-model B (Hennig 2007 thresholds). Rule:
 grows is the evidence that the vocabulary describes behaviour, not recording length.
 
 Outputs: `ac-stability` (A, C), `ac-groups` (B, one run) and `ac-level-stability` (A+B) as wheel entry points; results logged in `docs/BENCHMARKS.md`.
+
+## MitoPark longitudinal protocol (approved 2026-11-18, before any fit on MitoPark data)
+
+Goal: test whether MitoPark mice (DAT-Cre; Tfam loxP/loxP) progressively lose 3D, high-effort behaviour relative to
+littermate controls (Tfam loxP/loxP), on the two MitoPark cohorts (cohort 1 `mitopark_042025`: 3 MitoPark, 2 control,
+weeks 8–25; cohort 2 `lc_mitop_030926` + `021626`: 5 MitoPark, 3 control, weeks 6–25). Draft, QC findings and the
+user's answers: work folder `reports/mitopark-analysis-plan-DRAFT.md`, `reports/mitopark-qc-2026-11-18/`.
+Everything up to the frozen vocabulary and its readouts is genotype-blind.
+
+1. **Sessions** (`scripts/mitopark_sets.py` → `sessions.csv`, every exclusion with its reason). Session = recording
+   (its parts merged). Weekly sessions only; drug sessions (saline / L-DOPA, pre / post) are analysed later, separately.
+   Excluded: > 10% of windows dropped for IMU data loss (cohort 2's 030926 animals in July 2026: dropped for now, see
+   the QC README); no camera pulses; week or arena not resolved; board lateral axis not y (board rotated on the head);
+   minutes 0–30 less than 90% covered by windows (short or interrupted first part); a later repeat of the same
+   animal × week × arena (the earliest passing session is used).
+2. **Time windows** (session drift, LABNOTES). Time in session = from the start of the session's first part.
+   Primary: minutes 0–30. Secondary: minutes 30–60; whole session with 30-min time-in-session bins as a covariate.
+3. **Two designs, both run and reported.**
+   - **A, discovery → confirmation:** vocabulary, levels and readout definitions fixed on cohort 1; cohort 2 labelled
+     by the frozen cohort-1 model and tested once.
+   - **B, pooled:** vocabulary fitted on all 13 animals; tested on all animals with cohort as a stratum; checked by
+     leaving one animal out.
+   - A genotype effect is called **robust** only if it holds in A's confirmation (cohort 2) and in B.
+4. **Vocabulary** (both designs, same rules as "Resolution selection"). Fitting set = equal time per animal × week ×
+   arena: from every included session, one 5-min stretch of minutes 0–30, inside one part, ≥ 90% covered, placed at
+   random on a 150 s grid (seed 20261118); its two 150 s blocks go to the two split halves (`--block-s 150`).
+   `ac-stability` hmm_windows (κ 100, 2 inits, 500 iterations, scaling), K ∈ {16, 24, 32, 48, 64, 80, 96} × seeds
+   0–2 → K\* (1-SE); `ac-level-stability` → kinematic and transition n\* (1-SE, ≥ 3 half-pairs, degenerate levels
+   skipped); `scripts/vocabulary.py` (rule D on K ∈ {64, 80, 96}) → vocabulary model, states with J ≥ 0.6, vertical
+   states (vertical share > 1/3). Group labels = the vocabulary model's own partition at n\* (nearest n it has; ties
+   to the smaller). 2 inits instead of 4 (D used 4 on one mouse) to keep 13 animals within a night; restart
+   log-likelihoods are recorded. The frozen model labels every window of every session (decoded per part).
+   Animal-split level stability (A: 2-vs-3 animals; B: halves within cohort) is reported as a check, not a gate.
+5. **Readouts** per animal × session × time window, over labelled windows: share of windows in vertical vocabulary
+   states (primary); usage of each kinematic group (CLR, pseudocount 0.5 window); bouts per minute and median dwell per
+   kinematic group; transition entropy rate of the vocabulary states; centroid distance per 30 min (cleaned track).
+6. **Statistics.**
+   - **Primary test:** 3D arena high tier, minutes 0–30, vertical share; genotype × week interaction, one-sided
+     (MitoPark declines faster). Statistic: difference in mean per-animal slope of vertical share on week (OLS,
+     animals with ≥ 5 included weeks), MitoPark − control. Inference: exact permutation of genotype labels across
+     animals (A-confirmation: cohort 2, 56 relabellings; B: within cohort, 560; A-discovery: cohort 1, 10, reported as
+     an estimate since p can't go below 0.1). With 5–13 animals a permutation test over animals is the honest
+     inference; the linear mixed model `share ~ genotype × week + (1 + week | animal)` (B: + cohort; random intercept
+     only if the slope variance is singular) is reported alongside as the model-based estimate.
+   - **B leave-one-animal-out:** the primary statistic with each animal left out; the sign must hold in all 13.
+   - **Secondary** (Benjamini–Hochberg q 0.05 over the whole family): the same test for every other readout in both
+     arenas (the flat arena is cohort 1's open arena and cohort 2's large open field: cohort is a stratum in B); the
+     primary readout in minutes 30–60 and in the whole session (per-animal slope from `share ~ week + time bin`); lab
+     plan stages, genotype difference at **week 8 (early), 16 (mid), 24 (late)** (Galter et al. 2010 tested MitoPark
+     mice at 8/16/24/32 weeks; spontaneous locomotion and rearing decline from ~10–14 weeks and are severe by 16–24;
+     the nearest included week within ±1 when that week is excluded, ties to the earlier), exact permutation.
+   - **Early warning:** for each week, leave-one-animal-out classification of genotype from that week's kinematic
+     group usage (CLR; L2 logistic regression, C = 1), balanced accuracy vs 1,000 label permutations; the earliest week
+     from which every later week beats the permutation p95. B on all animals; A on cohort 2 with the cohort-1 model.
+   - **Sex:** unknown for cohort 1, so not in the model; once known, added as a covariate in a sensitivity analysis.
+7. **Device QC** (Harp registers 43–55): per part TX retries, RX quality, battery and temperature are kept with the
+   session table; they explain the July 2026 loss (QC README) and are not used for selection beyond rule 1.

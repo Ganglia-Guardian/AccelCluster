@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from accelcluster.dataset import Dataset
+from accelcluster.dataset import Dataset, open_dataset
 from accelcluster.features import WIN, ProcessingOptions, _highpass, _medfilt
 
 
@@ -65,10 +65,12 @@ def window_kinematics(ds: Dataset) -> pd.DataFrame:
             "av2": r(av ** 2).mean(1), "ah2": r(ah2).mean(1),
             **{f"gyro_{ax}_sd": r(gm[:, i]).std(1) for i, ax in enumerate("xyz")},
         }))
-    k = pd.concat(rows, ignore_index=True).sort_values("window").reset_index(drop=True)
-    if len(k) != len(ds.windows):
-        raise ValueError(f"{len(k)} kinematic windows vs {len(ds.windows)} windows")
-    return k
+    k = pd.concat(rows, ignore_index=True)
+    # rows in ds.windows order (window numbers repeat across the animals of a cohort; part ids don't)
+    k = ds.windows[["part_id", "window"]].merge(k, on=["part_id", "window"], how="left", validate="1:1")
+    if k["pitch"].isna().any():
+        raise ValueError(f"{int(k['pitch'].isna().sum())} windows without kinematics")
+    return k[["window", *k.columns.drop(["window"])]]
 
 
 def main() -> None:
@@ -78,7 +80,7 @@ def main() -> None:
     p.add_argument("--profile", default=None, help="half-model to profile, e.g. n_states64_seed0")
     p.add_argument("--vertical-k", type=int, default=None, help="count reproducible vertical states at this K")
     a = p.parse_args()
-    ds = Dataset(a.out)
+    ds = open_dataset(a.out)
     res: dict = {"per_K": {}}
     per_state = {}
     for f in sorted(a.dir.glob("*_A.pkl")):

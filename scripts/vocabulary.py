@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from accelcluster.dataset import Dataset
+from accelcluster.dataset import open_dataset
 
 sys.path.insert(0, str(Path(__file__).parent))
 from fine_clusters import jaccard_match, window_kinematics  # noqa: E402
@@ -34,7 +34,7 @@ def main() -> None:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--dir", type=Path, required=True)
     a = p.parse_args()
-    ds = Dataset(a.out)
+    ds = open_dataset(a.out)
     jac, n_keep = {}, {}
     for f in sorted(a.dir.glob("*_A.pkl")):
         base = f.name.removesuffix("_A.pkl")
@@ -72,6 +72,7 @@ def main() -> None:
     prof = prof.drop(columns=["av2", "ah2"]).round(3)
     vert = prof[prof.vertical_share > 1 / 3]
     res = {"stable_states_per_K": by_k.round(2).to_dict(), "K_v": k_v, "model": model, "V": len(kept),
+           "state_to_vocab": lut[1:].tolist(),  # model state k (1..K) -> vocabulary state; labels other data
            "n_vertical": len(vert), "vertical_usage": round(float(vert.usage.sum()), 4),
            "states": prof.reset_index().to_dict("records")}
     (a.dir / "vocabulary.json").write_text(json.dumps(res, indent=1, default=float))

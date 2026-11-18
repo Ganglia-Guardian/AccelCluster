@@ -87,7 +87,7 @@ def _fit_half(out: str, cfg: dict, seed: int, fraction: float, block_s: float, h
     from .methods import make_method
 
     with threadpool_limits(1):  # one core per worker; workers run in parallel
-        ds = Dataset(Path(out))
+        ds = open_dataset(out)
         a, b, seq = split_halves(ds, phase=seed % 2, fraction=fraction, block_s=block_s)
         mask = a if half == "A" else b
         if not mask.any():
@@ -151,7 +151,7 @@ def stability_main(argv: list[str] | None = None) -> None:
         for j, f in futs:
             info = f.result()
             print(f"done {Path(j[6]).name} fit={info['fit_seconds']}s n={info['n_windows']}", flush=True)
-    ds = Dataset(a.out)
+    ds = open_dataset(a.out)
     rows = []
     for v in vals:
         for s in a.seeds:
@@ -334,7 +334,7 @@ def groups_main(argv: list[str] | None = None) -> None:
 
     threadpool_limits(1)  # K x K matrices: threading only adds overhead
     d = a.out / "clusters" / a.tag
-    ds = Dataset(a.out)
+    ds = open_dataset(a.out)
     m = pickle.loads((d / "model.pkl").read_bytes())
     frames = load_frames(d / "frame_labels.parquet")
     K = int(max(v.max() for v in frames.values()))

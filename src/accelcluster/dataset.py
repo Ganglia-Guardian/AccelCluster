@@ -138,24 +138,34 @@ class CohortDataset(Dataset):
     """Several per-animal output directories (one ``ac-decode``/``ac-windows`` run per mouse) as one dataset.
 
     Parts and windows are concatenated in the given order; ``windows["mouse"]`` names each window's animal. All
-    directories must share the feature layout (``bin_counts``) and part ids must be unique (recording names carry the
-    mouse id). Works wherever a ``Dataset`` does: methods, evaluation, ``windows_to_frames``.
+    directories must share the feature layout (``bin_counts``). Part ids are usually unique because recording names
+    carry the mouse id; where they repeat across directories (e.g. cohort 2's ``021626`` mice, whose recording folders
+    are named only by arena and date), every part id is prefixed with its directory name (``<mouse>/<part id>``), in
+    ``parts`` and ``windows`` alike. Works wherever a ``Dataset`` does: methods, evaluation, ``windows_to_frames``.
     """
 
     def __init__(self, outs: list[Path] | list[str]):  # no super().__init__: per-animal Datasets hold the files
         self.members = [Dataset(Path(o)) for o in outs]
         self.out = Path(outs[0]).parent
+        ids = [p.part_id for d in self.members for p in d.parts]
+        self.prefixed = len(set(ids)) != len(ids)
+        if self.prefixed:
+            for d in self.members:
+                for p in d.parts:
+                    p.part_id = f"{d.out.name}/{p.part_id}"  # Part.decoded keeps the on-disk path
         self.parts = [p for d in self.members for p in d.parts]
-        ids = [p.part_id for p in self.parts]
-        if len(set(ids)) != len(ids):
-            raise ValueError("part ids repeat across the cohort's directories")
         counts = {tuple(d.bin_counts) for d in self.members}
         if len(counts) != 1:
             raise ValueError(f"directories have different feature layouts: {counts}")
 
     @cached_property
     def windows(self) -> pd.DataFrame:
-        frames = [d.windows.assign(mouse=d.out.name) for d in self.members]
+        frames = []
+        for d in self.members:
+            w = d.windows.assign(mouse=d.out.name)
+            if self.prefixed:
+                w["part_id"] = d.out.name + "/" + w["part_id"].astype(str)
+            frames.append(w)
         return pd.concat(frames, ignore_index=True)
 
     @cached_property
