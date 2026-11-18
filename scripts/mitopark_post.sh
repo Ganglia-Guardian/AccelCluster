@@ -1,0 +1,30 @@
+#!/bin/bash
+# After scripts/mitopark_vocab.sh (SPEC "MitoPark longitudinal protocol"): label every window of every animal with each
+# design's frozen vocabulary and compute the readouts (genotype-blind), then the pre-registered statistics (step 6;
+# reads the genotype key $O/genotypes.csv). Run from WSL; writes $RUN.post.log.txt and $RUN.post.summary.txt into $O.
+set -u
+R="bash /work/AccelCluster/env/acrun.sh"
+O=${O:-/work/ac-out/mitopark}
+RUN=${RUN:-hmm-vocab}  # not NAME: WSL sets NAME to the host name
+COHORTS="--cohort mp1=/work/ac-out/mp1/legacy --cohort mp2=/work/ac-out/mp2/legacy"
+log() { echo "[$(date '+%F %T')] $*" | tee -a "$O/$RUN.post.log.txt"; }
+step() { local name="$1"; shift; log "START $name"; local s; s=$(date +%s)
+         if "$@" >> "$O/$RUN.$name.out" 2>&1; then log "OK    $name ($(( $(date +%s) - s )) s)"
+         else log "FAIL  $name ($(( $(date +%s) - s )) s), see $RUN.$name.out"; return 1; fi; }
+docker build -q -f /work/AccelCluster/env/Dockerfile -t accelcluster:dev /work/AccelCluster >> "$O/$RUN.build.out" 2>&1
+for x in A B; do
+  # shellcheck disable=SC2086
+  step "label_$x" $R python /src/scripts/mitopark_analysis.py label --fit "$O/fit-$x" --run "$RUN" $COHORTS \
+       --sessions "$O/sessions.csv" --out "$O/analysis-$x" --jobs 13
+done
+for x in A B; do
+  step "stats_$x" $R python /src/scripts/mitopark_analysis.py stats --design "$x" \
+       --readouts "$O/analysis-$x/readouts.csv" --genotypes "$O/genotypes.csv" --out "$O/analysis-$x/stats" &
+done
+wait
+{
+  echo "== log"; cat "$O/$RUN.post.log.txt"
+  for x in A B; do echo "== design $x: labels"; tail -n 2 "$O/$RUN.label_$x.out"
+                   echo "== design $x: statistics"; tail -n 4 "$O/$RUN.stats_$x.out"; done
+} > "$O/$RUN.post.summary.txt" 2>&1
+log "DONE"; touch "$O/$RUN.post.DONE"

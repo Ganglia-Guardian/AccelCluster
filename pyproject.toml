@@ -15,6 +15,7 @@ dependencies = [
 [project.optional-dependencies]
 hmm = ["hmmlearn>=0.3"]
 cv2 = ["opencv-python>=4.8"]
+stats = ["statsmodels>=0.14"]
 
 [project.scripts]
 ac-decode = "accelcluster.cli:decode_main"

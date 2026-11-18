@@ -10,9 +10,9 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 WORKDIR /src
 # dependencies first (cached layer), then the project itself (editable, so a mounted /src is live code)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --extra hmm --no-install-project
+RUN uv sync --frozen --extra hmm --extra stats --no-install-project
 COPY . .
-RUN uv sync --frozen --extra hmm
+RUN uv sync --frozen --extra hmm --extra stats
 ENV PATH=/opt/venv/bin:$PATH \
     VIRTUAL_ENV=/opt/venv
 WORKDIR /work
