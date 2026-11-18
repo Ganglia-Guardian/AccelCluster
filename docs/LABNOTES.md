@@ -553,8 +553,29 @@ third) 30 s chunks, leave-one-session-out logistic classification: balanced accu
 - Behaviour drifts the same way in every session: mice rest more and more as a session goes on (still share
   ~4× from the first 10 min to 3–4 h). This explains why whole-session accuracy dropped vs dev30's middle 30 min
   (iteration 2): whole sessions mix an active start with a rest-dominated end.
+- Mouse 021125_20 (vega's full-data HMM K24 half-model; 5 sessions >= 60 min): early vs late 0.675 vs null p95 0.525 (p <= 0.01). Its still share is 0.02-0.04 for the first 90 min, then rest comes in bouts (0.14-0.39 in later 10-min bins): same direction, different timing per animal.
 - Consequence for MitoPark (2 h sessions): compare matched time windows (e.g. the first 30–60 min of each session) or
   model time-in-session; otherwise session length and activity decline confound week and genotype effects.
+
+## Cross-animal level stability (2026-11-18, `scripts/animal_split_levels.py` + `ac-level-stability`)
+
+Wildtype round 1 re-decoded with the fixed discover (`wt1c`, 18 mice, legacy features, the 4i choice). Iteration 3's
+split-half protocol with disjoint animal halves (9 vs 9 mice, 3 seeded splits; each half fitted on 25% of its 5-min
+blocks); hmm_windows K 16 / 24 / 32, 2 inits, scaling (no log-space fallbacks needed). Both half-models label all
+windows of all 18 mice.
+
+| level | most reproducible n (ARI ± SE, pairs) | per K = 16 / 24 / 32: best n | within mouse 021125_20 (iteration 5) |
+|---|---|---|---|
+| fine states | — | ARI 0.61 / 0.56 / 0.51 | 0.53 / … (K 64–96) |
+| kinematic groups | 16 (0.76 ± 0.04, 3); 12–15: 0.60–0.66 (6–8 pairs) | 14 / 16 / 17 | 11–16 at 0.86–0.93 |
+| transition groups | 2 (0.68 ± 0.08, 9) | 2 / 2 / 4 | 2–4 at 0.78–0.88 |
+
+- **The level structure generalises across animals:** vocabularies fitted on different mice agree best at ~14–17
+  kinematic groups and at the slow/fast transition split, the same levels found within one mouse, and these levels
+  reproduce better than any fine vocabulary. Agreement is lower than within one animal (0.60–0.76 vs 0.86–0.93), as
+  expected with individual differences and 9 mice × 25% of blocks per half.
+- Consequence: report results at the ~15-group kinematic level (plus fine states with their per-state stability);
+  for MitoPark, fit the shared vocabulary on many animals and check the level on held-out animals.
 
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
