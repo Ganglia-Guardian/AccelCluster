@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 from scipy.linalg import expm
 
-from .dataset import Dataset, Part
+from .dataset import Dataset, Part, open_dataset
 
 BLOCK_S = 300.0
 SUBSET_SEED = 12345  # fixed block order for nested subsamples
@@ -399,7 +399,7 @@ def _model_levels(out: str, model_path: str, n_times: int, restarts: int) -> dic
     if cache.exists():
         return pickle.loads(cache.read_bytes())
     with threadpool_limits(1):
-        ds = Dataset(Path(out))
+        ds = open_dataset(out)  # one animal, or a directory of per-animal outputs
         m = pickle.loads(Path(model_path).read_bytes())
         K = int(m.info["K"])
         lab = m.window_labels(ds)

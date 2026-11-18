@@ -100,6 +100,11 @@ class Dataset:
         """Window histograms in emd (cumulative) space, rows aligned with ``windows``."""
         return cdf_transform(np.load(self.out / "hist.npy"), self.bin_counts)
 
+    def mouse_of(self, part_id: str) -> str:
+        """Animal of a part: the leading ``<6 digits>_<n>`` of its recording name (e.g. 021125_20)."""
+        m = re.match(r"\d{6}_\d+", part_id)
+        return m.group(0) if m else part_id
+
     def windows_to_frames(self, window_labels: np.ndarray) -> dict[str, np.ndarray]:
         """Expand per-window labels to frames: frame k gets the label of the window covering pulse time t_k."""
         w = self.windows
@@ -113,3 +118,48 @@ class Dataset:
             fl[ok] = lab[i[ok]]
             out[p.part_id] = fl
         return out
+
+
+def open_dataset(path: Path | str) -> Dataset:
+    """A ``Dataset`` for one output directory, or a ``CohortDataset`` for a directory whose subdirectories are
+    per-animal outputs (e.g. ``ac-out/wt1/legacy/<mouse>/``)."""
+    path = Path(path)
+    if (path / "windows.parquet").exists():
+        return Dataset(path)
+    members = sorted(p for p in path.iterdir() if (p / "windows.parquet").exists())
+    if not members:
+        raise FileNotFoundError(f"{path}: no windows.parquet in it or in its subdirectories")
+    return CohortDataset(members)
+
+
+class CohortDataset(Dataset):
+    """Several per-animal output directories (one ``ac-decode``/``ac-windows`` run per mouse) as one dataset.
+
+    Parts and windows are concatenated in the given order; ``windows["mouse"]`` names each window's animal. All
+    directories must share the feature layout (``bin_counts``) and part ids must be unique (recording names carry the
+    mouse id). Works wherever a ``Dataset`` does: methods, evaluation, ``windows_to_frames``.
+    """
+
+    def __init__(self, outs: list[Path] | list[str]):  # no super().__init__: per-animal Datasets hold the files
+        self.members = [Dataset(Path(o)) for o in outs]
+        self.out = Path(outs[0]).parent
+        self.parts = [p for d in self.members for p in d.parts]
+        ids = [p.part_id for p in self.parts]
+        if len(set(ids)) != len(ids):
+            raise ValueError("part ids repeat across the cohort's directories")
+        counts = {tuple(d.bin_counts) for d in self.members}
+        if len(counts) != 1:
+            raise ValueError(f"directories have different feature layouts: {counts}")
+
+    @cached_property
+    def windows(self) -> pd.DataFrame:
+        frames = [d.windows.assign(mouse=d.out.name) for d in self.members]
+        return pd.concat(frames, ignore_index=True)
+
+    @cached_property
+    def bin_counts(self) -> list[int]:
+        return self.members[0].bin_counts
+
+    @cached_property
+    def window_cdf(self) -> np.ndarray:
+        return np.vstack([d.window_cdf for d in self.members])
