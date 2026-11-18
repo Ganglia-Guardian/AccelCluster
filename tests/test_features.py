@@ -202,3 +202,18 @@ def test_manual_highpass_with_the_sign_fixed_matches_butter_filter_and_the_matla
     assert gains[0.5]["legacy_manual"] == pytest.approx(0.0079, abs=1e-3)
     assert gains[99.0]["manual"] == pytest.approx(1.0, abs=1e-3)
     assert gains[99.0]["legacy_manual"] == pytest.approx(56.937, rel=1e-3)
+
+
+def test_arena_names_from_both_mitopark_cohorts_and_the_wildtype_data():
+    from accelcluster.dataset import arena_of
+
+    cases = {
+        "021125_20_3D_arenaL_061025": "3d_low", "021125_20_3d_arenam_062025": "3d_mid",
+        "021125_20_3d_arenah_080825": "3d_high", "021125_20_open_arena_053025": "open",
+        "021125_20_restricted_arena_051925": "restricted", "Climbing_011625_8_open_arena_052225": "open",
+        "042025_1mp_3d_arenah_062725w8": "3d_high", "030926_f6mp_3d_arena_h_052926wk16": "3d_high",
+        "030926_f6mp_large_open_field_052726wk16": "large_open_field", "042025_2mp_high_tier_101625w24": "3d_high",
+        "042025_1mp_high_arena_101625w24_post_saline": "3d_high", "042025_1mp_3d_arena_high_tier_x": "3d_high",
+        "021626_2_mitop_large_high_tier_w20": "3d_high", "042025_1mp_open_arena_101725w24_pre_ldopa": "open",
+    }
+    assert {k: arena_of(k) for k in cases} == cases

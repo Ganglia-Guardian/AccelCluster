@@ -24,12 +24,13 @@ from .tracking import clean_track
 FPS = 30
 GRID_FRAMES = 9  # 0.3 s evaluation grid = one MATLAB window
 
-ARENA_PATTERNS = [  # recording-name pattern -> arena label
+ARENA_PATTERNS = [  # recording-name pattern -> arena label (first match wins; names lower-cased)
     (r"restricted", "restricted"),
-    (r"open_arena", "open"),
-    (r"3d_arenal", "3d_low"),
-    (r"3d_arenam", "3d_mid"),
-    (r"3d_arenah", "3d_high"),
+    (r"large[_ ]?open[_ ]?field|(?<![a-z])lof(?![a-z])", "large_open_field"),
+    (r"open[_ ]?(arena|field)", "open"),
+    (r"3d[_ ]?arena[_ ]?l(?![a-z])|low[_ ]?tier", "3d_low"),
+    (r"(3d[_ ]?)?arena[_ ]?m(?![a-z])|mid[_ ]?tier", "3d_mid"),
+    (r"(3d[_ ]?)?arena[_ ]?h(?![a-z])|high[_ ]?(tier|arena)", "3d_high"),  # MitoPark: 3d_arena_h, high_tier, ...
 ]
 
 
