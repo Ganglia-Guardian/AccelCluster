@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from . import stages
@@ -39,6 +40,8 @@ def windows_main(argv: list[str] | None = None) -> None:
     p.add_argument("--edges", type=Path, help="reuse bin edges from an edges.json (world)")
     p.add_argument("--decoded-from", type=Path, help="link decoded data from another output dir (feature variants)")
     p.add_argument("--exclude-from", type=Path, help="drop windows overlapping that dir's windows (hold-out)")
+    p.add_argument("--rotation-map", type=Path,
+                   help="JSON {part_id: 3x3 rotation} applied to raw acc/gyro first (scripts/mounting_rotations.py)")
     a = p.parse_args(argv)
     if a.decoded_from is not None:
         a.out.mkdir(parents=True, exist_ok=True)
@@ -52,7 +55,8 @@ def windows_main(argv: list[str] | None = None) -> None:
                             connection=a.connection, feature_set=a.feature_set, lateral_axis=a.lateral_axis,
                             world_bins=a.world_bins)
     meta = stages.run_windows(a.out, opt, edges_file=a.edges, connection_map=load_connection_map(a.connection_map),
-                              arena_auto=a.arena == "auto", exclude_from=a.exclude_from)
+                              arena_auto=a.arena == "auto", exclude_from=a.exclude_from,
+                              rotation_map=json.loads(a.rotation_map.read_text()) if a.rotation_map else None)
     print(f"{len(meta)} windows from {meta['part_id'].nunique()} parts")
 
 

@@ -157,3 +157,22 @@ def test_overlaps_drops_windows_inside_the_other_span_only():
                                                                                                   4.5, 0.5]})
     other = pd.DataFrame({"part_id": ["a", "a"], "t_start": [1.2, 2.0], "t_end": [2.2, 2.9]})
     assert _overlaps(meta, other).tolist() == [False, True, True, False, False, False]
+
+
+def test_rotation_undoes_a_rotated_mounting():
+    from accelcluster.features import ProcessingOptions, features, world_features
+
+    rng = np.random.default_rng(5)
+    n = 4000
+    raw = np.zeros((n, 9))
+    raw[:, 0:3] = rng.normal(0, 800, (n, 3)) + [-7000.0, 300.0, -2500.0]  # acc counts, gravity mostly on -x
+    raw[:, 3:6] = rng.normal(0, 3000, (n, 3))
+    ang = np.radians(25.0)  # a 25° pitch about y, like a different mounting angle
+    r = np.array([[np.cos(ang), 0, np.sin(ang)], [0, 1, 0], [-np.sin(ang), 0, np.cos(ang)]])
+    tilted = raw.copy()
+    tilted[:, 0:3] = raw[:, 0:3] @ r.T
+    tilted[:, 3:6] = raw[:, 3:6] @ r.T
+    opt = ProcessingOptions(medfilt="none")  # the per-axis median is not rotation-equivariant
+    np.testing.assert_allclose(features(tilted, opt, rotation=r.T), features(raw, opt), atol=1e-9)
+    np.testing.assert_allclose(world_features(tilted, opt, rotation=r.T), world_features(raw, opt), atol=1e-5)
+    assert not np.allclose(features(tilted, opt), features(raw, opt))

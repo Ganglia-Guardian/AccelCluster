@@ -119,10 +119,20 @@ def _highpass(x: np.ndarray, mode: str, fc: float = 0.5, fs: float = FS) -> np.n
     return y
 
 
-def features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
-    """processData + findFeatures*. Returns (n, 4) feature matrix (feature 4 is log)."""
+def _scaled(raw: np.ndarray, opt: ProcessingOptions, rotation: np.ndarray | None) -> tuple[np.ndarray, np.ndarray]:
+    """Acceleration (g) and angular velocity (dps) in device axes, optionally rotated by the 3x3 ``rotation``
+    (``acc @ R.T``; a per-animal mounting correction, LABNOTES 4i). Applied before every filter and feature."""
     acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
     gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
+    if rotation is not None:
+        r = np.asarray(rotation, dtype=float)
+        acc, gyr = acc @ r.T, gyr @ r.T
+    return acc, gyr
+
+
+def features(raw: np.ndarray, opt: ProcessingOptions, rotation: np.ndarray | None = None) -> np.ndarray:
+    """processData + findFeatures*. Returns (n, 4) feature matrix (feature 4 is log)."""
+    acc, gyr = _scaled(raw, opt, rotation)
     x = _medfilt(acc[:, 0], opt.medfilt)
     y = _medfilt(-acc[:, 1], opt.medfilt)
     z = _medfilt(acc[:, 2], opt.medfilt)
@@ -145,7 +155,7 @@ def features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
 WORLD_NAMES = ("g_x", "g_y", "g_z", "a_vert", "a_horiz", "w_yaw", "w_pitch", "w_roll")
 
 
-def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
+def world_features(raw: np.ndarray, opt: ProcessingOptions, rotation: np.ndarray | None = None) -> np.ndarray:
     """Gravity-aligned features (LABNOTES iteration 4, F2). Returns (n, 8) float32 in WORLD_NAMES order.
 
     Device frame as recorded (acc and gyro in the same right-handed frame; MATLAB's acc-y flip is not applied).
@@ -156,8 +166,7 @@ def world_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     pitch/roll split are independent of how the device sits on the animal, except through the per-axis median
     filter, which is nonlinear (use ``medfilt="none"`` for exact invariance).
     """
-    acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
-    gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
+    acc, gyr = _scaled(raw, opt, rotation)
     med = np.column_stack([_medfilt(acc[:, i], opt.medfilt) for i in range(3)])
     w = np.column_stack([_medfilt(gyr[:, i], opt.medfilt) for i in range(3)])
     ba = np.column_stack([_highpass(med[:, i], opt.highpass) for i in range(3)])
@@ -183,7 +192,7 @@ RHYTHM_CONTEXT_S = 1.0
 RHYTHM_NAMES = WORLD_NAMES + tuple(f"a_vert_{lo:g}_{hi:g}Hz" for lo, hi in RHYTHM_BANDS)
 
 
-def rhythm_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
+def rhythm_features(raw: np.ndarray, opt: ProcessingOptions, rotation: np.ndarray | None = None) -> np.ndarray:
     """World features plus band power of vertical acceleration (LABNOTES iteration 4e, F3). (n, 12) float32.
 
     Per band: a_vert band-passed (4th-order Butterworth, zero phase), then log10 RMS over a centred
@@ -192,7 +201,7 @@ def rhythm_features(raw: np.ndarray, opt: ProcessingOptions) -> np.ndarray:
     """
     from scipy.ndimage import uniform_filter1d
 
-    w = world_features(raw, opt)
+    w = world_features(raw, opt, rotation)
     a_v = w[:, 3].astype(np.float64)
     n = int(RHYTHM_CONTEXT_S * FS)
     bands = []

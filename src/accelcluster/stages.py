@@ -22,18 +22,28 @@ def _write_manifest(out: Path, stage: str, info: dict) -> None:
 
 
 def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]:
-    """Stage 2: Harp .bin -> Parquet per part (motion, camera pulses, DI, QC)."""
+    """Stage 2: Harp .bin -> Parquet per part (motion, camera pulses, DI, QC).
+
+    A Harp log without at least one window of motion data (an aborted acquisition) is left out of ``parts`` and listed
+    under ``excluded_parts`` in the manifest, so later stages never see it."""
     parts = discover(data_root)
     t0 = time.perf_counter()
-    info = {"data_root": str(data_root), "parts": []}
+    info: dict = {"data_root": str(data_root), "parts": [], "excluded_parts": []}
+    kept = []
     for part in parts:
         dst = out / "decoded" / part.part_id
         if (dst / "motion.parquet").exists() and not force:
             info["parts"].append({**part.to_json(), "skipped": True})
+            kept.append(part)
+            continue
+        regs = harp.decode_file(part.harp_bin)
+        motion = regs.get((harp.EVENT, harp.REG_MOTION))
+        if motion is None or len(motion.timestamp) < features_mod.WIN:
+            info["excluded_parts"].append({**part.to_json(), "reason": "no motion data" if motion is None else
+                                           f"{len(motion.timestamp)} motion samples < one window"})
             continue
         dst.mkdir(parents=True, exist_ok=True)
-        regs = harp.decode_file(part.harp_bin)
-        motion = regs[(harp.EVENT, harp.REG_MOTION)]
+        kept.append(part)
         mdf = pd.DataFrame(motion.values, columns=list(harp.MOTION_COLUMNS))
         mdf.insert(0, "t", motion.timestamp)
         mdf.to_parquet(dst / "motion.parquet", index=False)
@@ -58,7 +68,7 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
         )
     info["seconds"] = round(time.perf_counter() - t0, 2)
     _write_manifest(out, "decode", info)
-    return parts
+    return kept
 
 
 def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, fps: float = 30.0,
@@ -91,7 +101,7 @@ def _overlaps(meta: pd.DataFrame, other: pd.DataFrame) -> np.ndarray:
 
 def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path | None = None,
                 connection_map: dict[str, str] | None = None, arena_auto: bool = False,
-                exclude_from: Path | None = None) -> pd.DataFrame:
+                exclude_from: Path | None = None, rotation_map: dict[str, list] | None = None) -> pd.DataFrame:
     """Stages 3+4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy.
 
     ``feature_set="world"``: bin edges are equal-mass quantiles of this dataset's pooled samples, saved to
@@ -101,6 +111,8 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
     ``feature_set="rhythm"``: world features + band power of a_vert, binned like world.
     ``exclude_from``: drop windows that overlap, in the same part, the time span of that dataset's windows (a held-out
     set, e.g. full minus dev30). Quantile edges are still fitted on all samples unless ``edges_file`` is given.
+    ``rotation_map``: {part_id: 3x3 rotation} applied to each part's raw acc/gyro before the features (mounting
+    correction, ``scripts/mounting_rotations.py``); parts not in the map are left as recorded.
     """
     from dataclasses import replace
 
@@ -117,13 +129,14 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
         conn = connection_of(p["recording"], connection_map or {}, opt.connection)
         arena = ("3d" if arena_of(p["recording"]).startswith("3d") else "of_sb") if arena_auto else opt.arena
         popt = replace(opt, connection=conn, arena=arena)  # type: ignore[arg-type]
+        rot = np.asarray(rotation_map[p["part_id"]]) if rotation_map and p["part_id"] in rotation_map else None
         conns.append(conn)
         if opt.feature_set == "world":
-            feats.append(features_mod.world_features(cm.raw, popt))
+            feats.append(features_mod.world_features(cm.raw, popt, rot))
         elif opt.feature_set == "rhythm":
-            feats.append(features_mod.rhythm_features(cm.raw, popt))
+            feats.append(features_mod.rhythm_features(cm.raw, popt, rot))
         else:
-            feats.append(features_mod.features(cm.raw, popt))
+            feats.append(features_mod.features(cm.raw, popt, rot))
         cms.append((cm.t, cm.window_start))  # keep timing only, not the raw signal
     if opt.feature_set in ("world", "rhythm"):
         names = list(features_mod.WORLD_NAMES if opt.feature_set == "world" else features_mod.RHYTHM_NAMES)
@@ -167,5 +180,6 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
                                      "arena_auto": arena_auto,
                                      "exclude_from": str(exclude_from) if exclude_from else None,
                                      "n_excluded": n_excluded,
+                                     "rotation_map": rotation_map or {},
                                      "seconds": round(time.perf_counter() - t0, 2)})
     return meta
