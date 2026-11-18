@@ -18,11 +18,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+
+import pandas as pd
 
 from accelcluster.discover import discover
 
@@ -31,9 +34,23 @@ def _inside(a: Path, b: Path) -> bool:
     return a == b or b in a.parents
 
 
-def files_to_stage(src: Path, video: bool) -> list[Path]:
+def read_harp_list(path: Path) -> list[Path]:
+    """Harp log paths from a text file (one per line; POSIX /y/... is mapped to Y:/ on Windows) or an inventory TSV."""
+    if path.suffix == ".tsv":
+        lines = pd.read_csv(path, sep="	", usecols=["path"])["path"].tolist()
+    else:
+        lines = [x.strip() for x in path.read_text().splitlines() if x.strip()]
+    out = []
+    for x in lines:
+        if os.name == "nt" and re.match(r"^/[a-z]/", x):
+            x = f"{x[1].upper()}:{x[2:]}"
+        out.append(Path(x))
+    return out
+
+
+def files_to_stage(src: Path, video: bool, harps: list[Path] | None = None) -> list[Path]:
     out: dict[Path, None] = {}  # ordered and de-duplicated: never copy one file from two threads
-    for p in discover(src):
+    for p in discover(src, harps=harps):
         for f in (p.harp_bin, p.gh_timestamps, p.centroid, p.gh_trackcrop if video else None):
             if f is not None:
                 out[f] = None
@@ -81,6 +98,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--dst", type=Path, required=True, help="local folder to copy into")
     ap.add_argument("--video", action="store_true", help="also copy gh_trackcrop videos (for review clips)")
     ap.add_argument("--jobs", type=int, default=8, help="parallel copies")
+    ap.add_argument("--harp-list", type=Path,
+                    help="known Harp logs (inventory TSV or path list) instead of walking --src on the NAS")
     ap.add_argument("--reserve-frac", type=float, default=0.2,
                     help="share of the destination's current free space that must stay free")
     ap.add_argument("--min-free-gb", type=float, default=0.0, help="absolute free-space floor on the destination (GB)")
@@ -88,7 +107,8 @@ def main(argv: list[str] | None = None) -> None:
     src, dst = a.src.resolve(), a.dst.resolve()
     if _inside(dst, src) or _inside(src, dst):
         raise SystemExit(f"refusing: --dst {dst} and --src {src} overlap")
-    files = files_to_stage(src, a.video)
+    harps = [h.resolve() for h in read_harp_list(a.harp_list)] if a.harp_list else None
+    files = files_to_stage(src, a.video, harps)
     check_free_space(dst, sum(f.stat().st_size for f in files if not _is_current(f, dst / f.relative_to(src))),
                      a.reserve_frac, a.min_free_gb)
     t0 = time.perf_counter()

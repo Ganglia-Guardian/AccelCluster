@@ -88,14 +88,20 @@ def _dedupe(harps: list[Path], root: Path, excluded: list[dict] | None) -> list[
     return keep
 
 
-def discover(root: str | Path, excluded: list[dict] | None = None) -> list[Part]:
+def discover(root: str | Path, excluded: list[dict] | None = None, harps: list[Path] | None = None) -> list[Part]:
     """Parts under a mouse folder. A folder holding several Harp logs (two acquisitions saved together) gives one
     part per log, its ``part_id`` suffixed with the log's ISO time; companion files are matched by that time.
     Copies of a Harp log elsewhere under the root are skipped (``_dedupe``; appended to ``excluded`` if given). The
-    recording is the first path component carrying a mouse id (e.g. ``Session 1/022825_22_restricted_arena_…``)."""
+    recording is the first path component carrying a mouse id (e.g. ``Session 1/022825_22_restricted_arena_…``).
+    ``harps``: known Harp log paths (e.g. from the NAS inventory) instead of walking ``root``; only those under ``root``
+    are used. Walking a NAS mouse folder can take many minutes when it also holds analysis output (frame exports)."""
     root = Path(root)
     parts = []
-    harps = _dedupe([h for h in root.rglob("Harp-Motion*.bin") if not h.name.startswith("._")], root, excluded)
+    if harps is not None:
+        found = [Path(h) for h in harps if root in Path(h).parents]
+    else:
+        found = list(root.rglob("Harp-Motion*.bin"))
+    harps = _dedupe([h for h in found if not h.name.startswith("._")], root, excluded)
     per_folder: dict[Path, int] = {}
     for h in harps:
         per_folder[h.parent] = per_folder.get(h.parent, 0) + 1
