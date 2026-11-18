@@ -499,6 +499,26 @@ minutes sends gravity onto ±z in ~10% of wireless recordings.
   validation. Revisit when a fit is too slow on CPU, most likely the shared MitoPark vocabulary at K ≥ 64 (the
   MitoPark cohorts are ~47× the 19 h of mouse 021125_20; even a 30-min-per-session sample is ~6×).
 
+## Iteration 4i — mounting normalisation test (opened 2026-11-17, rule fixed before any fit)
+
+Facts: the IMU board is removed between sessions, but its mount is cemented to the skull (user), so mounting should
+be ~fixed per animal and differ between animals. Inventory (4h): each mouse's mean sagittal gravity angle in
+wildtype round 1 predicts round 2 (r = 0.82, 14 mice); SD across mice 19° (−52° to +29°). MitoPark cohort 1: two
+MitoPark mice average +31°, controls ~0°, so mounting (or posture) is confounded with genotype there.
+
+Test (wildtype_031325, 18 mice, ~290 h, arenas 3D L/M/H, open, restricted). Variants of the window features:
+`legacy` (device frame, as now); `legacy-animal` (each mouse's raw acc/gyro rotated by the minimal rotation taking
+its mean gravity onto the cohort mean, one rotation per mouse); `legacy-recording` (same per recording; expected to
+remove real posture, a sensitivity check); `world` (gravity-referenced, mounting-invariant by construction).
+Readouts:
+- F: leave-one-animal-out (LOAO) arena classification from 30 s chunks of mean window histograms (no clustering),
+  balanced accuracy over 5 arenas (chance 0.2), mean ± SE over the 18 held-out mice.
+- V: the same from 30 s chunk usage (CLR) of one HMM vocabulary per variant (hmm_windows K24 κ100, scaling, 2 inits,
+  fitted on a random 25% of 5-min blocks of all mice).
+- A: animal-split reproducibility: HMM fitted on 9 mice vs the other 9 (3 random splits), ARI on all windows.
+Rule: adopt `legacy-animal` over `legacy` if it raises F and V by more than 1 SE each and doesn't lower A by more than
+1 SE. `world` is compared the same way. Confirm the choice on wildtype round 2 (wildtype_062425) before MitoPark.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
