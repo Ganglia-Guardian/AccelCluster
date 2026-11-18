@@ -317,3 +317,31 @@ worker; one half-model fit takes 8–26 h at K96.
 
 Kinematic n\* = 16 (0.93, 4 pairs); transition n\* = 4 (0.88). Vocabulary: K_v = 96, V = 45, 14 vertical states,
 10.1% of windows.
+
+### mini5 + full, 2026-11-17 — HMM forward-backward: log vs scaling (lab PC, container; `scripts/hmm_impl_bench.py`)
+
+Where an hmm_windows fit spends its time (mini5, K24, 1 init, cProfile): hmmlearn's C `forward_log` 25%,
+`backward_log` 25%, `compute_log_xi_sum` 24%, Gaussian log-density 13%. Each fit below is single-threaded in its own
+process, both implementations from the same initialisation (same seed), both models scored with the log
+implementation. Rows: K, seed; time per EM iteration (log → scaling); same iteration count, log-likelihood
+difference, ARI between the window labels.
+
+| data | config | log s/iter | scaling s/iter | speedup | log-lik diff | ARI |
+|---|---|---|---|---|---|---|
+| mini5 | K24 seed 0 / 1 | 0.130 / 0.138 | 0.049 / 0.053 | 2.65 / 2.60 | ≤ 9e-9 | 1.0 / 1.0 |
+| mini5 | K64 seed 1 | 0.717 | 0.211 | 3.40 | 9e-9 | 1.0 |
+| full (227k windows) | K24 seed 0 / 1, to convergence (112 / 119 iterations, both) | 3.30 / 3.29 | 1.39 / 1.38 | 2.38 / 2.39 | 3e-6 / 1e-6 (of 2.77 M) | 1.0 / 1.0 |
+| full | K96 seed 0, 5 iterations | 60.9 | 25.5 | 2.39 | 5e-4 (of 1.97 M) | 1.0 |
+
+These are from one run with 14 fits in parallel on 32 threads; an earlier, less loaded run gave 3.1× (mini5 K24)
+and 2.6× (full K96, 53.7 → 20.5 s/iter) for hmmlearn's plain scaling.
+
+- **Plain hmmlearn scaling fails on real data:** full K24 seed 0 stopped with "forward pass failed with underflow"
+  (some windows are so unlikely under every state that exp() of the whole frame is 0). `hmm_scaling.
+  NormalizedScalingGaussianHMM` divides each frame's emission probabilities by their maximum and adds the offsets
+  back to the log-likelihood; that is exact (the constants cancel in the scaled lattices, posteriors and xi), so it
+  matches the log implementation (table; `tests/test_hmm_scaling.py`).
+- mini5 K64 seed 0 fails in **both** implementations ("startprob_ must sum to 1 (got nan)", most likely an emptied
+  state: 64 states on 6,961 windows). Not caused by scaling; open.
+- Adopted: `implementation="scaling"` (the underflow-safe class) is the hmm_windows default from this commit on;
+  `"log"` reproduces earlier runs and gives the same labels. GPU deferred (LABNOTES, compute).

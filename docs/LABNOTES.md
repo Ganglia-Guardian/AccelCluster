@@ -486,6 +486,19 @@ minutes sends gravity onto ±z in ~10% of wireless recordings.
   (8 MitoPark + 5 control mice, weeks 6/8–25, ~890 h). Options: gravity-referenced world features (4d) or a
   per-recording axis map from this analysis; to be decided before the MitoPark fits.
 
+## Compute — faster HMM fits on the lab PC (2026-11-17)
+
+- 73% of an hmm_windows fit is hmmlearn's log-space forward-backward (C, single-threaded). Its "scaling"
+  implementation is 2.4–3.4× faster per EM iteration, but on the full data it underflowed; an exact per-frame
+  normalisation (`hmm_scaling.py`) fixes that and gives the log implementation's result (ARI 1.0, same iterations,
+  log-likelihood equal to ~1e-9 relative; BENCHMARKS "log vs scaling"). Now the default.
+- With ~24 single-threaded workers on 32 threads (vega: 10 on 12), a stability sweep should run several times
+  faster than on vega. Estimate, not measured: the K64/80/96 vocabulary run (18 half-model fits, 31:53 h wall on vega)
+  would take about 8 h, its slowest fit, since all 18 fit at once.
+- GPU (A4500, visible in the container) deferred: no gain is guaranteed, it needs a JAX port, a GPU image and its own
+  validation. Revisit when a fit is too slow on CPU, most likely the shared MitoPark vocabulary at K ≥ 64 (the
+  MitoPark cohorts are ~47× the 19 h of mouse 021125_20; even a 30-min-per-session sample is ~6×).
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
@@ -496,3 +509,4 @@ minutes sends gravity onto ±z in ~10% of wireless recordings.
   dexterity-pilot recordings fit the predicted wired layout). Mounting varies by session (4h): decide how features
   handle it before the MitoPark fits.
 - Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).
+- hmm_windows K64 on mini5 seed 0 ends in a NaN startprob (both implementations; likely an emptied state).
