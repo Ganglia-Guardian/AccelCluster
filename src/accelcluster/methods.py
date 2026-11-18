@@ -88,7 +88,10 @@ class HMMWindows(Method):
     Features: window CDF vectors without each feature's last (constant) bin, standardised, PCA-whitened
     to ``pca_var`` of variance. Sequences = parts (consecutive windows). Stickiness: Dirichlet prior on
     the transition matrix, ``1 + kappa`` on the diagonal (MAP EM), which favours staying in a state.
-    cfg: n_states (granularity knob), kappa, pca_var, n_iter.
+    cfg: n_states (granularity knob), kappa, pca_var, n_iter, n_init, tol (EM convergence, default 1e-3),
+    implementation ("scaling", the default since 2026-11-17: hmmlearn's faster forward-backward made underflow-safe,
+    ``hmm_scaling.NormalizedScalingGaussianHMM``, 2.4-3.4x faster with the same result to rounding; or "log", the
+    implementation used for every run before that date; BENCHMARKS.md "log vs scaling").
     """
 
     name = "hmm_windows"
@@ -118,17 +121,26 @@ class HMMWindows(Method):
         order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
                            kind="stable")
         lengths = self._lengths(ds)
+        impl = self.cfg.get("implementation", "scaling")
+        if impl == "scaling":
+            from .hmm_scaling import NormalizedScalingGaussianHMM as hmm_cls
+        elif impl == "log":
+            hmm_cls = GaussianHMM
+        else:
+            raise ValueError(f"implementation must be 'log' or 'scaling', got {impl!r}")
         # EM finds local optima: n_init restarts from different k-means inits, keep the best log-likelihood
         runs = []
         for r in range(self.cfg.get("n_init", 1)):
-            h = GaussianHMM(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
-                            random_state=seed * 1000 + r, transmat_prior=1.0 + kappa * np.eye(k), tol=1e-3)
+            h = hmm_cls(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
+                        random_state=seed * 1000 + r, transmat_prior=1.0 + kappa * np.eye(k),
+                        tol=self.cfg.get("tol", 1e-3))
             h.fit(Z[order], lengths)
             mon = h.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
             runs.append((float(h.score(Z[order], lengths)), h, int(mon.iter)))
         best = max(runs, key=lambda x: x[0])
         self.hmm = best[1]
         self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_init": len(runs), "n_iter": best[2],
+                     "implementation": impl,
                      "hit_max_iter": best[2] >= self.hmm.n_iter, "loglik": best[0],
                      "restart_logliks": [round(x[0], 1) for x in runs],
                      "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs)}
