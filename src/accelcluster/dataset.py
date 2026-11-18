@@ -25,12 +25,13 @@ FPS = 30
 GRID_FRAMES = 9  # 0.3 s evaluation grid = one MATLAB window
 
 ARENA_PATTERNS = [  # recording-name pattern -> arena label (first match wins; names lower-cased)
-    (r"restricted", "restricted"),
+    (r"restric", "restricted"),  # also the "restriced" typo in some folder names
     (r"large[_ ]?open[_ ]?field|(?<![a-z])lof(?![a-z])", "large_open_field"),
     (r"open[_ ]?(arena|field)", "open"),
     (r"3d[_ ]?arena[_ ]?l(?![a-z])|low[_ ]?tier", "3d_low"),
     (r"(3d[_ ]?)?arena[_ ]?m(?![a-z])|mid[_ ]?tier", "3d_mid"),
-    (r"(3d[_ ]?)?arena[_ ]?h(?![a-z])|high[_ ]?(tier|arena)", "3d_high"),  # MitoPark: 3d_arena_h, high_tier, ...
+    # MitoPark spellings: 3d_arena_h, arenah, 3d_arena_high, high_tier, high_arena, 3d_arena_high_tier
+    (r"(3d[_ ]?)?arena[_ ]?h(?![a-z])|arena[_ ]?high|high[_ ]?(tier|arena)", "3d_high"),
 ]
 
 
@@ -102,8 +103,8 @@ class Dataset:
         return cdf_transform(np.load(self.out / "hist.npy"), self.bin_counts)
 
     def mouse_of(self, part_id: str) -> str:
-        """Animal of a part: the leading ``<6 digits>_<n>`` of its recording name (e.g. 021125_20)."""
-        m = re.match(r"\d{6}_\d+", part_id)
+        """Animal of a part: the leading ``<6 digits>_<n>`` of its recording name (e.g. 021125_20, 030926_f6)."""
+        m = re.match(r"\d{6}_[a-z]?\d+", part_id)
         return m.group(0) if m else part_id
 
     def windows_to_frames(self, window_labels: np.ndarray) -> dict[str, np.ndarray]:

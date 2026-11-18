@@ -54,3 +54,29 @@ def test_copies_of_a_log_are_skipped_and_the_recording_is_found_below_a_session_
     (p,) = discover(tmp_path, excluded=excluded)
     assert p.recording == "022825_22_restricted_arena_3_12_25"
     assert "cluster_output" not in str(p.harp_bin) and len(excluded) == 1
+
+
+def test_recording_is_found_above_part_folders_in_every_layout():
+    from accelcluster.discover import is_part_folder, recording_of
+
+    for name in ("1", "2", "09", "hr2", "52min_1", "1hr12min_1", "2hr 15mins", "43 min", "1hr_7min_2", "16_19", "2hrs",
+                 "1h45mins", "24.46 min", "1hour58mins", "2hours2mins_1", "1h 10 min",
+                 "3 (26 mins then stop by error)"):
+        assert is_part_folder(name), name
+    for name in ("030926_f4_3d_arena_h_031726wk6", "3d_arena_h_022626wk6", "week6_022626", "Session 1", "lof_090426i"):
+        assert not is_part_folder(name), name
+    cases = {
+        "week22_070826/030926_f4lc_3d_arena_h_071026wk22/52min_1": "030926_f4lc_3d_arena_h_071026wk22",
+        "week6_022626/3d_arena_h_022626wk6/1hr12min_1": "3d_arena_h_022626wk6",
+        "Session 1/022825_22_restricted_arena_3_12_25/1": "022825_22_restricted_arena_3_12_25",
+        "011625_2_3D_arenaM_031325/2/43 min": "011625_2_3D_arenaM_031325",
+        "021125_20_3D_arenaL_061025": "021125_20_3D_arenaL_061025",
+        "week17_051426/021626_1lc_3d_arena_h_051426wk17/021626_1_lc": "021626_1lc_3d_arena_h_051426wk17",
+        "011625_4_open_arena_052025/Day2_052125": "011625_4_open_arena_052025",
+        "Climbing_011625_8_open_arena_052225/56mins52sec": "Climbing_011625_8_open_arena_052225",
+        "042025_3mp_open_arena_072825w13/072825_Mitopark_3": "042025_3mp_open_arena_072825w13",
+        "misc/2/1hr_7min_2": "misc",  # no arena anywhere: step up past part folders
+        "L_DOPA_for_week24_101725_openarena_ldopa/042025_1mp_open_arena_101725w24_pre_ldopa":
+            "042025_1mp_open_arena_101725w24_pre_ldopa",
+    }
+    assert {k: recording_of(Path(k)) for k in cases} == cases

@@ -215,5 +215,6 @@ def test_arena_names_from_both_mitopark_cohorts_and_the_wildtype_data():
         "030926_f6mp_large_open_field_052726wk16": "large_open_field", "042025_2mp_high_tier_101625w24": "3d_high",
         "042025_1mp_high_arena_101625w24_post_saline": "3d_high", "042025_1mp_3d_arena_high_tier_x": "3d_high",
         "021626_2_mitop_large_high_tier_w20": "3d_high", "042025_1mp_open_arena_101725w24_pre_ldopa": "open",
+        "011625_2_restriced_arena_040725": "restricted", "3d_arena_high_030926wk8": "3d_high",
     }
     assert {k: arena_of(k) for k in cases} == cases

@@ -69,7 +69,31 @@ def _iso_time(name: str) -> datetime:
 
 
 ANALYSIS_DIR_RE = re.compile(r"cluster_output|clustering|compare|comp_video|copy|temp|results|stitch", re.I)
-MOUSE_IN_NAME_RE = re.compile(r"\d{6}[_-]\d+")
+PART_TOKENS_RE = re.compile(r"\d+|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s|part|[\s_\-.]", re.I)
+NOTE_RE = re.compile(r"\([^)]*\)")  # e.g. "3 (26 mins then stop by error)"
+
+
+def is_part_folder(name: str) -> bool:
+    """A folder that only splits a recording: an index or a duration, in any of the lab's spellings (``2``, ``hr2``,
+    ``52min_1``, ``2hr 15mins``, ``1hour58mins``, ``24.46 min``, ``3 (26 mins then stop by error)``)."""
+    bare = NOTE_RE.sub("", name)
+    return bool(re.search(r"\d", bare)) and PART_TOKENS_RE.sub("", bare) == ""
+
+
+def recording_of(rel_folder: Path) -> str:
+    """The recording a Harp log belongs to: the deepest folder on its path that names an arena (every recording folder
+    does: ``…_3d_arena_h_…``, ``…_open_arena_…``, ``large_open_field…``; folders below it like ``52min_1``,
+    ``Day2_052125`` or a mouse-named folder, and week folders above it, are skipped). If no folder names an arena: the
+    Harp log's folder, stepping up past part folders (``is_part_folder``)."""
+    from .dataset import arena_of  # local import: dataset doesn't import discover, but keep the module light
+
+    parts = list(rel_folder.parts)
+    for name in reversed(parts):
+        if arena_of(name) != name:
+            return name
+    while len(parts) > 1 and is_part_folder(parts[-1]):
+        parts.pop()
+    return parts[-1]
 
 
 def _dedupe(harps: list[Path], root: Path, excluded: list[dict] | None) -> list[Path]:
@@ -92,7 +116,9 @@ def discover(root: str | Path, excluded: list[dict] | None = None, harps: list[P
     """Parts under a mouse folder. A folder holding several Harp logs (two acquisitions saved together) gives one
     part per log, its ``part_id`` suffixed with the log's ISO time; companion files are matched by that time.
     Copies of a Harp log elsewhere under the root are skipped (``_dedupe``; appended to ``excluded`` if given). The
-    recording is the first path component carrying a mouse id (e.g. ``Session 1/022825_22_restricted_arena_…``).
+    recording is the Harp log's folder, or the nearest ancestor that isn't a part folder (``recording_of``), so
+    ``week16_052726/030926_f6mp_3d_arena_h_052926wk16/52min_1`` and ``Session 1/022825_22_restricted_arena_3_12_25/1``
+    both resolve to the recording folder.
     ``harps``: known Harp log paths (e.g. from the NAS inventory) instead of walking ``root``; only those under ``root``
     are used. Walking a NAS mouse folder can take many minutes when it also holds analysis output (frame exports)."""
     root = Path(root)
@@ -116,7 +142,7 @@ def discover(root: str | Path, excluded: list[dict] | None = None, harps: list[P
         parts.append(
             Part(
                 part_id=pid,
-                recording=next((c for c in rel.parts if MOUSE_IN_NAME_RE.search(c)), rel.parts[0]),
+                recording=recording_of(rel),
                 path=folder,
                 start=start,
                 harp_bin=harp,
