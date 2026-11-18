@@ -590,3 +590,14 @@ windows of all 18 mice.
   η² of every saved run is 3–15× higher with the cleaned track (e.g. full HMM K24 0.021 → 0.074). Re-read
   external-validity conclusions that used the old η².
 - hmm_windows K64 on mini5 seed 0 ends in a NaN startprob (both implementations; likely an emptied state).
+
+## MitoPark cohort 2: wireless data loss follows the calendar (2026-11-18, genotype-blind)
+
+The Wear device logs its link once a second (registers 44 TX retries, 55 RX quality, 45 battery, 43 temperature;
+`ac-decode` keeps them as `qc_*.parquet` per part). Per-part medians over both MitoPark cohorts: TX retries were 0–1/s
+from June 2025 to May 2026, ~12/s from 1 June 2026, ~18/s from mid-June and ~33/s from 9 July 2026, when parts with
+40–75 retries/s and RX quality 0 lose up to a third of their 0.3 s windows. Every animal recorded on those days is
+affected (the 021626 trio's last sessions on 9 July too); battery is not the cause (lossy July parts have the higher
+battery). So cohort 2's late-week loss is an equipment/link change around 1 June and 9 July 2026, not an animal or
+genotype effect; sessions with > 10% loss are dropped (SPEC "MitoPark longitudinal protocol", rule 1). Lab write-up:
+work folder `reports/mitopark-qc-2026-11-18/README.md`.
