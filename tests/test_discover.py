@@ -41,3 +41,16 @@ def test_single_acquisition_keeps_its_folder_part_id(tmp_path):
     _touch(f / "mouse_centroid2025-06-10T08_39_11.csv")
     (p,) = discover(tmp_path)
     assert p.part_id == "021125_20_3D_arenaL_061025" and p.centroid is not None
+
+
+def test_copies_of_a_log_are_skipped_and_the_recording_is_found_below_a_session_folder(tmp_path):
+    rec = tmp_path / "Session 1" / "022825_22_restricted_arena_3_12_25"
+    (rec / "1").mkdir(parents=True)
+    (rec / "1" / "Harp-Motion2025-03-12T09_00_00.bin").write_bytes(b"x" * 10)
+    copy = rec / "cluster_output" / "1"
+    copy.mkdir(parents=True)
+    (copy / "Harp-Motion2025-03-12T09_00_00.bin").write_bytes(b"x" * 10)
+    excluded: list[dict] = []
+    (p,) = discover(tmp_path, excluded=excluded)
+    assert p.recording == "022825_22_restricted_arena_3_12_25"
+    assert "cluster_output" not in str(p.harp_bin) and len(excluded) == 1

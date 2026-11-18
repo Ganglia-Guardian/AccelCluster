@@ -26,9 +26,10 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
 
     A Harp log without at least one window of motion data (an aborted acquisition) is left out of ``parts`` and listed
     under ``excluded_parts`` in the manifest, so later stages never see it."""
-    parts = discover(data_root)
+    duplicates: list[dict] = []
+    parts = discover(data_root, excluded=duplicates)
     t0 = time.perf_counter()
-    info: dict = {"data_root": str(data_root), "parts": [], "excluded_parts": []}
+    info: dict = {"data_root": str(data_root), "parts": [], "excluded_parts": list(duplicates)}
     kept = []
     for part in parts:
         dst = out / "decoded" / part.part_id

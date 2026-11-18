@@ -68,12 +68,34 @@ def _iso_time(name: str) -> datetime:
     return datetime.strptime(m.group(1), "%Y-%m-%dT%H_%M_%S")
 
 
-def discover(root: str | Path) -> list[Part]:
+ANALYSIS_DIR_RE = re.compile(r"cluster_output|clustering|compare|comp_video|copy|temp|results|stitch", re.I)
+MOUSE_IN_NAME_RE = re.compile(r"\d{6}[_-]\d+")
+
+
+def _dedupe(harps: list[Path], root: Path, excluded: list[dict] | None) -> list[Path]:
+    """One path per Harp log (same file name and size = the same log copied elsewhere, e.g. into an analysis
+    folder): prefer a path outside analysis folders, then the shallowest, then the first alphabetically."""
+    groups: dict[tuple[str, int], list[Path]] = {}
+    for h in harps:
+        groups.setdefault((h.name, h.stat().st_size), []).append(h)
+    keep = []
+    for paths in groups.values():
+        ranked = sorted(paths, key=lambda p: (bool(ANALYSIS_DIR_RE.search(str(p.relative_to(root).parent))),
+                                              len(p.relative_to(root).parts), str(p)))
+        keep.append(ranked[0])
+        if excluded is not None:
+            excluded += [{"harp_bin": str(p), "reason": f"duplicate of {ranked[0]}"} for p in ranked[1:]]
+    return keep
+
+
+def discover(root: str | Path, excluded: list[dict] | None = None) -> list[Part]:
     """Parts under a mouse folder. A folder holding several Harp logs (two acquisitions saved together) gives one
-    part per log, its ``part_id`` suffixed with the log's ISO time; companion files are matched by that time."""
+    part per log, its ``part_id`` suffixed with the log's ISO time; companion files are matched by that time.
+    Copies of a Harp log elsewhere under the root are skipped (``_dedupe``; appended to ``excluded`` if given). The
+    recording is the first path component carrying a mouse id (e.g. ``Session 1/022825_22_restricted_arena_…``)."""
     root = Path(root)
     parts = []
-    harps = [h for h in root.rglob("Harp-Motion*.bin") if not h.name.startswith("._")]
+    harps = _dedupe([h for h in root.rglob("Harp-Motion*.bin") if not h.name.startswith("._")], root, excluded)
     per_folder: dict[Path, int] = {}
     for h in harps:
         per_folder[h.parent] = per_folder.get(h.parent, 0) + 1
@@ -88,7 +110,7 @@ def discover(root: str | Path) -> list[Part]:
         parts.append(
             Part(
                 part_id=pid,
-                recording=rel.parts[0],
+                recording=next((c for c in rel.parts if MOUSE_IN_NAME_RE.search(c)), rel.parts[0]),
                 path=folder,
                 start=start,
                 harp_bin=harp,
