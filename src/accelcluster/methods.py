@@ -130,17 +130,31 @@ class HMMWindows(Method):
             raise ValueError(f"implementation must be 'log' or 'scaling', got {impl!r}")
         # EM finds local optima: n_init restarts from different k-means inits, keep the best log-likelihood
         runs = []
+        fallbacks = 0
         for r in range(self.cfg.get("n_init", 1)):
-            h = hmm_cls(n_components=k, covariance_type="diag", n_iter=self.cfg.get("n_iter", 200),
-                        random_state=seed * 1000 + r, transmat_prior=1.0 + kappa * np.eye(k),
-                        tol=self.cfg.get("tol", 1e-3))
-            h.fit(Z[order], lengths)
+            kw = {"n_components": k, "covariance_type": "diag", "n_iter": self.cfg.get("n_iter", 200),
+                  "random_state": seed * 1000 + r, "transmat_prior": 1.0 + kappa * np.eye(k),
+                  "tol": self.cfg.get("tol", 1e-3)}
+            h = hmm_cls(**kw)
+            try:
+                h.fit(Z[order], lengths)
+                score = float(h.score(Z[order], lengths))
+            except ValueError as e:
+                # Scaling can still underflow when a window is plausible only under a state the current transition
+                # matrix makes unreachable (transition probability exactly 0). Redo this restart in log space from the
+                # same initialisation: exact, only slower.
+                if impl != "scaling" or "underflow" not in str(e):
+                    raise
+                h = GaussianHMM(implementation="log", **kw)
+                h.fit(Z[order], lengths)
+                score = float(h.score(Z[order], lengths))
+                fallbacks += 1
             mon = h.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
-            runs.append((float(h.score(Z[order], lengths)), h, int(mon.iter)))
+            runs.append((score, h, int(mon.iter)))
         best = max(runs, key=lambda x: x[0])
         self.hmm = best[1]
         self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_init": len(runs), "n_iter": best[2],
-                     "implementation": impl,
+                     "implementation": impl, "log_fallbacks": fallbacks,
                      "hit_max_iter": best[2] >= self.hmm.n_iter, "loglik": best[0],
                      "restart_logliks": [round(x[0], 1) for x in runs],
                      "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs)}

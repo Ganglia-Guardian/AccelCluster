@@ -50,3 +50,31 @@ def test_em_from_the_same_start_follows_the_log_implementation():
     np.testing.assert_allclose(stable.means_, log.means_, rtol=1e-8, atol=1e-8)
     np.testing.assert_allclose(stable.transmat_, log.transmat_, rtol=1e-8, atol=1e-10)
     assert list(stable.monitor_.history) == pytest.approx(list(log.monitor_.history), rel=1e-10)
+
+
+def test_hmm_windows_falls_back_to_log_space_when_scaling_underflows(monkeypatch):
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from accelcluster import hmm_scaling
+    from accelcluster.methods import make_method
+
+    calls = {"n": 0}
+
+    class Underflowing(hmm.GaussianHMM):
+        def __init__(self, **kw):
+            super().__init__(implementation="scaling", **kw)
+
+        def fit(self, X, lengths=None):
+            calls["n"] += 1
+            raise ValueError("forward pass failed with underflow; consider using implementation='log' instead")
+
+    monkeypatch.setattr(hmm_scaling, "NormalizedScalingGaussianHMM", Underflowing)
+    rng = np.random.default_rng(0)
+    cdf = np.cumsum(rng.dirichlet(np.ones(4), 400), axis=1)
+    windows = pd.DataFrame({"part_id": ["p"] * 400})
+    ds = SimpleNamespace(window_cdf=cdf, bin_counts=[4], windows=windows, parts=[SimpleNamespace(part_id="p")])
+    m = make_method({"method": "hmm_windows", "n_states": 2, "n_init": 2, "n_iter": 5})
+    m.fit(ds, seed=0)
+    assert calls["n"] == 2 and m.info["log_fallbacks"] == 2 and m.hmm.implementation == "log"
