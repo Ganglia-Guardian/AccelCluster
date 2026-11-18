@@ -566,7 +566,7 @@ windows of all 18 mice.
 
 | level | most reproducible n (ARI ± SE, pairs) | per K = 16 / 24 / 32: best n | within mouse 021125_20 (iteration 5) |
 |---|---|---|---|
-| fine states | — | ARI 0.61 / 0.56 / 0.51 | 0.53 / … (K 64–96) |
+| fine states | — | ARI 0.61 / 0.56 / 0.51 | 0.75 / 0.69 / 0.59 (same K, full data, iteration 3 C) |
 | kinematic groups | 16 (0.76 ± 0.04, 3); 12–15: 0.60–0.66 (6–8 pairs) | 14 / 16 / 17 | 11–16 at 0.86–0.93 |
 | transition groups | 2 (0.68 ± 0.08, 9) | 2 / 2 / 4 | 2–4 at 0.78–0.88 |
 
