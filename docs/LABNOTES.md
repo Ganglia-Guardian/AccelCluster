@@ -467,12 +467,32 @@ user's description of the wired 3D-arena mounting.
   right-handed. Nothing recomputed: all data so far are wireless. Unconfirmed until a wired recording is checked:
   mean y ≈ +1 g; rearing moves gravity onto +z; the x mean stays ≈ 0.
 
+## Iteration 4h — board axes across all recordings on the NAS (2026-11-17, lab PC)
+
+`scripts/inventory_recordings.py`, read-only, over every `Harp-Motion*.bin` on the lab NAS (1,860 files, 40 duplicates).
+Per file, 8 slices × 0.5 MB spread over the recording; per-second unit gravity vectors. Posture rotates gravity within
+the sagittal plane, so the **lateral axis = eigenvector of the smallest eigenvalue of the gravity second-moment
+matrix** (purity 0.91–1.0 on checked files). A mean-gravity "largest axis" rule failed: head tilt in the first
+minutes sends gravity onto ±z in ~10% of wireless recordings.
+- 3D-arena behavior + chemogenetic cohorts: lateral = y in 1,271 of 1,308 unique recordings, the confirmed wireless
+  layout; mouse 021125_20 all 7 parts y (tilt −17° to +6°). Mean sagittal tilt changes by tens of degrees between
+  sessions of the same mouse (MitoPark cohorts included), so mounting angle and/or mean head pitch differ by session.
+- Miniscope cohorts (`ucla_*`): lateral = z in many sessions (062926_f1: 25 of 33), y in others, i.e. the board is
+  rotated 90° on miniscope heads and the mounting changes between sessions.
+- Wired evidence: `X:\Dexterity\pilot pasta + lever training` (mice 120625_1, _2; 16 recordings) shows lateral x,
+  up +y, as predicted for the wired 3D-arena map (4g). Not 3D-arena data, so 4g stays unconfirmed for that arena.
+- Consequence: legacy features (−x_GA, −z, −gyro z) assume one mounting. Session-to-session tilt and rotated
+  miniscope mounts change them without any change in behaviour, a confound for the longitudinal MitoPark comparison
+  (8 MitoPark + 5 control mice, weeks 6/8–25, ~890 h). Options: gravity-referenced world features (4d) or a
+  per-recording axis map from this analysis; to be decided before the MitoPark fits.
+
 ## Open
 - Levels are stable across N (C): adopt two-level output (fine HMM states + ~10 kinematic / 3–4 transition groups),
   add within-group kinematics as readouts, and run a video review of the kinematic groups.
 - Session accuracy drop with whole sessions (full vs dev30): within-session drift (rest periods?) not yet tested.
 - Video features (centroid speed, rotation) not yet added; ≥ 2 raters for review.
 - Iteration 4 and 4b approved 2026-11-03 (F2 first; fine-where-stable vocabulary; pre-registered vertical index).
-- Axes: wired 3D-arena mounting from datasheet + description (4g); wired maps not checked against data (no wired
-  recordings).
+- Axes: wired 3D-arena mounting from datasheet + description (4g); wired maps not checked against 3D-arena data (4h:
+  dexterity-pilot recordings fit the predicted wired layout). Mounting varies by session (4h): decide how features
+  handle it before the MitoPark fits.
 - Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).
