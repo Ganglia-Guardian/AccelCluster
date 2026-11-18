@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import pickle
-import resource
 import subprocess
 import sys
 import time
@@ -75,6 +74,32 @@ def _git_rev() -> str:
         return "unknown"
 
 
+def _peak_rss_mb() -> float:
+    """Peak resident memory of this process in MB (Linux ru_maxrss is KB, macOS bytes, Windows peak working set)."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class _MemCounters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        *((n, ctypes.c_size_t) for n in (
+                            "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                            "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage",
+                            "PeakPagefileUsage"))]
+
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MemCounters), wintypes.DWORD]
+        mc = _MemCounters()
+        mc.cb = ctypes.sizeof(mc)
+        k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(mc), mc.cb)
+        return mc.PeakWorkingSetSize / 2**20
+    import resource
+
+    maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return maxrss / 2**20 if sys.platform == "darwin" else maxrss / 1024
+
+
 def save_frames(path: Path, frames: dict[str, np.ndarray]) -> None:
     pd.concat([pd.DataFrame({"part_id": k, "frame": np.arange(len(v)), "label": v}) for k, v in frames.items()],
               ignore_index=True).to_parquet(path, index=False)
@@ -106,7 +131,7 @@ def run(out: Path, cfg: dict, reference: str | None = None) -> dict:
     row = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"), "git": _git_rev(), "out": str(out),
         "config": cfg, "fit_seconds": round(t_fit, 2), "label_seconds": round(t_label, 2),
-        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+        "peak_rss_mb": round(_peak_rss_mb(), 1),
         "method_info": m.info, "metrics": met,
     }
     (d / "metrics.json").write_text(json.dumps(row, indent=1, default=float))
