@@ -34,7 +34,7 @@ LOG_FEATURE = (False, False, False, True)
 class ProcessingOptions:
     acc_range_g: float = 4.0
     gyr_range_dps: float = 1000.0
-    highpass: Literal["filtfilt", "legacy_manual"] = "filtfilt"  # DEV-006
+    highpass: Literal["filtfilt", "legacy_manual", "manual"] = "filtfilt"  # DEV-006
     medfilt: Literal["zeropad", "legacy_shrink", "none"] = "zeropad"  # DEV-006; "none" for F4
     arena: Literal["3d", "of_sb"] = "3d"
     connection: Literal["wireless", "wired"] = "wireless"
@@ -110,10 +110,15 @@ def _highpass(x: np.ndarray, mode: str, fc: float = 0.5, fs: float = FS) -> np.n
     if mode == "filtfilt":  # original processData.m (2025-09): butter(1, fc/(fs/2), 'high') + filtfilt
         b, a = signal.butter(1, fc / (fs / 2), "high")
         return signal.filtfilt(b, a, x, padtype="odd", padlen=3 * (max(len(a), len(b)) - 1))
-    # processData.m since 2026-03-28: butter_highpass_manual (sign error on the feedback term)
+    # processData.m since 2026-03-28: butter_highpass_manual, forward-only. "legacy_manual" keeps its sign error on the
+    # feedback term (pole at -0.984); "manual" is the same filter with the sign fixed (branch fix/highpass-sign), which
+    # equals butter(1, fc/(fs/2), 'high') + filter(b, a, x) after the first sample.
+    if mode not in ("legacy_manual", "manual"):
+        raise ValueError(f"unknown highpass mode {mode!r}")
     k = np.tan(np.pi * fc / fs)
     norm = 1.0 / (1.0 + k)
-    b0, b1, a1 = norm, -norm, (1.0 - k) * norm
+    b0, b1 = norm, -norm
+    a1 = (1.0 - k) * norm if mode == "legacy_manual" else -(1.0 - k) * norm
     y = np.zeros_like(x, dtype=np.float64)  # MATLAB loop starts at n=2 with y(1)=0
     y[1:] = signal.lfilter([b0, b1], [1.0, a1], x[1:], zi=[b1 * x[0]])[0]
     return y

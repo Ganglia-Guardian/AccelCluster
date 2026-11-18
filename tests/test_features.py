@@ -176,3 +176,29 @@ def test_rotation_undoes_a_rotated_mounting():
     np.testing.assert_allclose(features(tilted, opt, rotation=r.T), features(raw, opt), atol=1e-9)
     np.testing.assert_allclose(world_features(tilted, opt, rotation=r.T), world_features(raw, opt), atol=1e-5)
     assert not np.allclose(features(tilted, opt), features(raw, opt))
+
+
+def test_manual_highpass_with_the_sign_fixed_matches_butter_filter_and_the_matlab_gains():
+    import pytest
+    from scipy import signal
+
+    from accelcluster.features import _highpass
+
+    fs, fc = 200.0, 0.5
+    b, a = signal.butter(1, fc / (fs / 2), "high")
+    rng = np.random.default_rng(1)
+    x = np.cumsum(rng.normal(0, 1e-3, 20_000)) + rng.normal(0, 0.05, 20_000) - 0.9
+    ref = np.r_[0.0, signal.lfilter(b, a, x[1:], zi=[b[1] * x[0]])[0]]  # the manual code starts from y(1) = 0
+    np.testing.assert_allclose(_highpass(x, "manual"), ref, atol=1e-12)
+    t = np.arange(0, 300, 1 / fs)
+    gains = {}
+    for f in (0.5, 99.0):
+        s = np.sin(2 * np.pi * f * t)
+        keep = t > 60
+        gains[f] = {m: np.sqrt(np.mean(_highpass(s, m)[keep] ** 2) / np.mean(s[keep] ** 2)) for m in
+                    ("manual", "legacy_manual")}
+    # MATLAB R2019a on the patched / current processData.m: 0.7071 / 0.0079 at 0.5 Hz, 1.0000 / 56.937 at 99 Hz
+    assert gains[0.5]["manual"] == pytest.approx(0.7071, abs=1e-3)
+    assert gains[0.5]["legacy_manual"] == pytest.approx(0.0079, abs=1e-3)
+    assert gains[99.0]["manual"] == pytest.approx(1.0, abs=1e-3)
+    assert gains[99.0]["legacy_manual"] == pytest.approx(56.937, rel=1e-3)

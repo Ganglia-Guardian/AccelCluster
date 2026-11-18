@@ -27,7 +27,8 @@ def windows_main(argv: list[str] | None = None) -> None:
 
     p = argparse.ArgumentParser(description="Clean, filter, featurise and histogram decoded parts")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--highpass", choices=["filtfilt", "legacy_manual"], default="filtfilt")
+    p.add_argument("--highpass", choices=["filtfilt", "legacy_manual", "manual"], default="filtfilt",
+                   help="filtfilt: processData.m 2025; legacy_manual: 2026-03-28 (sign error); manual: fixed")
     p.add_argument("--medfilt", choices=["zeropad", "legacy_shrink", "none"], default="zeropad")
     p.add_argument("--arena", choices=["3d", "of_sb", "auto"], default="3d", help="legacy variant; auto = from name")
     p.add_argument("--connection", choices=["wireless", "wired"], default="wireless")
