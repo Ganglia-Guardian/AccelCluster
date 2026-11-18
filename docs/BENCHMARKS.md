@@ -40,7 +40,7 @@ Configs already present in `results.jsonl` are skipped unless `--rerun`.
 | cohesion | `within_emd_mean/median`, `within_emd_sq_sum`, `exemplar_sep_median`, `cohesion_ratio` | emd of each window to its exemplar; exemplar to nearest other exemplar | `within_emd_sq_sum` is the AP objective without preferences |
 | separation | `silhouette_emd` | silhouette with the pipeline's emd metric, 5k stratified sample | in [-1, 1]; higher = better separated |
 | temporal | `bout_ratio`, `entropy_rate_bits` vs null | mean run length of identical consecutive labels ÷ same under within-part label shuffle | > 1: clusters persist across 0.3 s windows more than chance; real behaviours last longer than one window |
-| external | `centroid_speed.eta2` vs `eta2_null_p99` | variance of video-tracked centroid speed explained by cluster label | video tracking is independent of the IMU; eta² above the permutation null = clusters carry locomotion information |
+| external | `centroid_speed.eta2` vs `eta2_null_p99` | variance of video-tracked centroid speed explained by cluster label; speed from the track with tracker jumps removed (`tracking.clean_track`) since 2026-11-17, raw track before | video tracking is independent of the IMU; eta² above the permutation null = clusters carry locomotion information. Results logged before 2026-11-17 used the raw track and are 3–15× too low (see "centroid-speed cleanup") |
 | sensitivity | `js_ratio` | mean Jensen–Shannon distance between 30 s usage vectors of different arenas ÷ within the same part | > 1: arenas differ more than within-session variation |
 | sensitivity | `session_bal_acc` vs `session_bal_acc_null_p95`, `_p` | logistic regression on CLR usage of 30 s chunks; train on first halves of parts, test on second halves (and vice versa); balanced accuracy at naming the part; null = chunk-label permutation | primary criterion with one mouse. Arena-level CV is not reported: with one mouse a classifier can learn session identity, so any arena labelling is learnable (synthetic null p95 = 0.89) |
 | human | `coherent_rate` (cluster vs decoy) | blind ratings from the review page (`review.score_ratings`) | decoy rate is the raters' false-positive rate; real − decoy is the signal |
@@ -345,3 +345,38 @@ and 2.6× (full K96, 53.7 → 20.5 s/iter) for hmmlearn's plain scaling.
   state: 64 states on 6,961 windows). Not caused by scaling; open.
 - Adopted: `implementation="scaling"` (the underflow-safe class) is the hmm_windows default from this commit on;
   `"log"` reproduces earlier runs and gives the same labels. GPU deferred (LABNOTES, compute).
+
+### mini5 / dev30 / full, 2026-11-17 — centroid-speed cleanup (lab PC; `tracking.clean_track`, `scripts/rescore_speed.py`)
+
+The video tracker swaps to another blob for a few frames: single-frame steps of 200–1,700 px in arenas ~1,000 px
+across (≥ 50 px steps: 32 in the restricted arena, 7,630 = 1.8% of frames in 3D arena L), and in two arenas a
+two-blob flicker forms a separate bump in the step histogram (restricted 13–25 px, 3D arena M 40–50 px). Real
+movement decays smoothly and ends at 20–35 px/frame. Per recording: threshold T = end of the smooth decay of the
+log step histogram (12.6–39.8 px/frame), a speed gate (a frame is valid within T × frames since the last valid one;
+the radius grows, so the track re-locks), linear interpolation over gaps ≤ 15 frames (0.5 s), longer gaps unknown.
+
+Full data, per part (frames rejected 0.4–2.1%):
+
+| part | T px | rejected | unknown | window speed p99 / max px/s, raw → clean | IMU movement vs speed, Pearson r raw → clean | Spearman |
+|---|---|---|---|---|---|---|
+| restricted | 12.6 | 1,277 | 0 | 157 / 3,928 → 134 / 249 | 0.18 → 0.36 | 0.67 → 0.67 |
+| open 1h45 | 31.6 | 2,423 | 1,095 | 5,394 / 25,713 → 248 / 434 | −0.01 → 0.36 | 0.40 → 0.42 |
+| open 2h15 | 31.6 | 4,942 | 2,466 | 6,780 / 29,626 → 247 / 437 | −0.01 → 0.43 | 0.46 → 0.49 |
+| 3D L | 39.8 | 9,270 | 897 | 5,887 / 26,100 → 289 / 1,188 | −0.03 → 0.14 | 0.45 → 0.49 |
+| 3D M | 39.8 | 9,084 | 2,759 | 3,653 / 21,546 → 288 / 1,193 | 0.09 → 0.22 | 0.58 → 0.59 |
+| 3D H part 1 | 31.6 | 5,149 | 3,581 | 3,646 / 26,087 → 124 / 355 | 0.06 → 0.37 | 0.47 → 0.47 |
+| 3D H part 2 | 31.6 | 541 | 290 | 159 / 19,746 → 129 / 305 | 0.07 → 0.40 | 0.62 → 0.62 |
+
+IMU movement = mean |body acceleration| per 0.3 s window; the IMU is independent of the video, so the rise in
+Pearson r (rank correlation was already robust to the jumps) is the check that the removed steps were tracking errors.
+
+Centroid-speed η² of every saved run, raw → clean (permutation null p99 unchanged, ≤ 0.012):
+
+| data | runs | η² raw | η² clean |
+|---|---|---|---|
+| mini5 | AP exact p1 (K24) / pref×0.25 (K55) / p4 (K10); HMM K12 / K24 / K36 | 0.014 / 0.020 / 0.013; 0.013 / 0.016 / 0.017 | 0.182 / 0.223 / 0.118; 0.131 / 0.237 / 0.241 |
+| dev30 | AP clara n=2000 (K71) seeds 0/1; HMM K12 / K24 / K24 seed 1 / K24 κ0 / K36 | 0.023 / 0.022; 0.013 / 0.022 / 0.021 / 0.021 / 0.025 | 0.125 / 0.128; 0.060 / 0.104 / 0.095 / 0.132 / 0.156 |
+| full | AP clara (K230); HMM K24 seeds 0/1 | 0.024; 0.021 / 0.019 | 0.094; 0.074 / 0.054 |
+
+All 31 runs: `ac-out-vega/rescored_speed_2026-11-17.tsv` (lab PC). η² rises with K (compare at matched K, Traps).
+Bout ratio and entropy rate don't use speed and are unchanged.

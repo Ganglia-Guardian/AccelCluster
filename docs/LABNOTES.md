@@ -508,5 +508,7 @@ minutes sends gravity onto ±z in ~10% of wireless recordings.
 - Axes: wired 3D-arena mounting from datasheet + description (4g); wired maps not checked against 3D-arena data (4h:
   dexterity-pilot recordings fit the predicted wired layout). Mounting varies by session (4h): decide how features
   handle it before the MitoPark fits.
-- Centroid speed: remove tracking jumps, then recompute η² / bout metrics (4f).
+- Centroid speed: tracker jumps removed (`tracking.clean_track`, 2026-11-17; BENCHMARKS "centroid-speed cleanup");
+  η² of every saved run is 3–15× higher with the cleaned track (e.g. full HMM K24 0.021 → 0.074). Re-read
+  external-validity conclusions that used the old η².
 - hmm_windows K64 on mini5 seed 0 ends in a NaN startprob (both implementations; likely an emptied state).
