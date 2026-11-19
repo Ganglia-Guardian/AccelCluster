@@ -82,6 +82,45 @@ class APClara(_ExemplarMethod):
         self.info = {"K": len(r.exemplars), "draws": r.draws, "stability_ari": r.stability_ari}
 
 
+class APKnn(_ExemplarMethod):
+    """Sparse affinity propagation on the k-nearest-neighbour emd graph of all windows (DEV-003's next candidate;
+    Frey & Dueck 2007 sparse formulation). Every window stays an exemplar candidate; memory O(N·k).
+
+    cfg: k (neighbours, default 100), pref_scale (preference = estimated min similarity over all pairs × pref_scale;
+    1 = MATLAB rule), levels (1, or 2 = exact AP on the level-1 exemplars, MATLAB preference on them × pref2_scale,
+    to reach coarse K), pref2_scale, refine (bool, default True: sklearn's exemplar refinement), n_jobs.
+    Labels = nearest final exemplar (emd), so held-out data are labelled like the fitted data.
+    """
+
+    name = "ap_knn"
+
+    def fit(self, ds: Dataset, seed: int = 0) -> None:
+        import time
+
+        from .cluster import ap_sparse, global_min_similarity, knn_graph, refine_exemplars
+
+        T = ds.window_cdf
+        k = int(self.cfg.get("k", 100))
+        t0 = time.perf_counter()
+        nbr, d = knn_graph(T, k, n_jobs=int(self.cfg.get("n_jobs", 4)))
+        t_graph = time.perf_counter() - t0
+        pref = global_min_similarity(T, seed=seed) * float(self.cfg.get("pref_scale", 1.0))
+        ex, n_iter, conv = ap_sparse(nbr, -(d ** 2), pref, random_state=seed)
+        k1 = len(ex)
+        if self.cfg.get("refine", True):
+            ex = refine_exemplars(T, ex, seed=seed)
+        info = {"K1": k1, "graph_seconds": round(t_graph, 1), "ap_iter": n_iter, "converged": conv,
+                "preference": pref, "k": nbr.shape[1]}
+        if int(self.cfg.get("levels", 1)) == 2 and len(ex) > 2:
+            S2 = similarity(T[ex], T[ex])
+            p2 = float(S2[~np.eye(len(ex), dtype=bool)].min()) * float(self.cfg.get("pref2_scale", 1.0))
+            _, centers, it2 = ap_exact(S2, preference=p2, random_state=seed)
+            ex = np.sort(ex[centers])
+            info.update({"K2": len(ex), "ap2_iter": it2, "preference2": p2})
+        self.exemplar_cdf = T[np.sort(ex)]
+        self.info = {"K": len(ex), **info}
+
+
 class HMMWindows(Method):
     """Sticky Gaussian HMM on the window features (candidate 2 in SPEC).
 
@@ -209,7 +248,7 @@ class HMMWindows(Method):
         return out
 
 
-METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, HMMWindows)}
+METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, APKnn, HMMWindows)}
 
 
 def make_method(cfg: dict) -> Method:

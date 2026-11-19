@@ -73,6 +73,110 @@ def stratified_sample(strata: np.ndarray, n: int, rng: np.random.Generator) -> n
     return np.sort(np.concatenate(out))
 
 
+def knn_graph(T: np.ndarray, k: int, n_jobs: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    """The k nearest other rows of every row under emd (exact, brute force). Returns (index (n, k), emd (n, k)).
+
+    Rows identical to row i may come before i itself, so self is removed by index, not by position."""
+    from sklearn.neighbors import NearestNeighbors
+
+    n = len(T)
+    k = min(k, n - 1)
+    nn = NearestNeighbors(n_neighbors=k + 1, metric="manhattan", algorithm="brute", n_jobs=n_jobs).fit(T)
+    dist, idx = nn.kneighbors(T)
+    is_self = idx == np.arange(n)[:, None]
+    drop = np.where(is_self.any(1), is_self.argmax(1), k)  # self if found, else the farthest
+    keep = np.ones_like(is_self)
+    keep[np.arange(n), drop] = False
+    return idx[keep].reshape(n, k), dist[keep].reshape(n, k)
+
+
+def global_min_similarity(T: np.ndarray, n_pairs: int = 2_000_000, seed: int = 0) -> float:
+    """Estimate of min over all pairs of -emd^2 (the MATLAB preference rule) from random pairs, for data too large
+    for the full matrix. Slightly above the true minimum (fewer pairs seen)."""
+    rng = np.random.default_rng(seed)
+    n = len(T)
+    if n * (n - 1) // 2 <= n_pairs:
+        return float(similarity(T, T)[~np.eye(n, dtype=bool)].min())
+    i = rng.integers(0, n, n_pairs)
+    j = rng.integers(0, n, n_pairs)
+    d = np.abs(T[i] - T[j]).sum(1)
+    return float(-(d[i != j].max() ** 2))
+
+
+def ap_sparse(
+    nbr: np.ndarray, S_nbr: np.ndarray, preference: float, *, damping: float = 0.9, max_iter: int = 1000,
+    convergence_iter: int = 100, random_state: int = 0,
+) -> tuple[np.ndarray, int, bool]:
+    """Affinity propagation on a sparse similarity graph (Frey & Dueck 2007, apclusterSparse): point i may choose
+    exemplar j only if j is i itself or in ``nbr[i]``. Messages are those of sklearn's dense implementation
+    restricted to the graph's edges, with the same tie-breaking noise and convergence rule (exemplar set unchanged
+    for ``convergence_iter`` iterations). Memory O(n·k).
+
+    Returns (exemplar indices, iterations, converged)."""
+    n, k = nbr.shape
+    cols = np.concatenate([np.arange(n)[:, None], nbr], axis=1)  # column 0 = self
+    S = np.concatenate([np.full((n, 1), float(preference)), S_nbr.astype(np.float64)], axis=1)
+    rng = np.random.RandomState(random_state)
+    S += (np.finfo(np.float64).eps * S + np.finfo(np.float64).tiny * 100) * rng.standard_normal(size=S.shape)
+    R = np.zeros_like(S)
+    A = np.zeros_like(S)
+    flat = cols.ravel()
+    rows = np.arange(n)
+    hist = np.zeros((n, convergence_iter), dtype=bool)
+    converged = False
+    it = 0
+    for it in range(max_iter):
+        AS = A + S
+        i1 = AS.argmax(1)
+        m1 = AS[rows, i1]
+        AS[rows, i1] = -np.inf
+        m2 = AS.max(1)
+        Rn = S - m1[:, None]
+        Rn[rows, i1] = S[rows, i1] - m2
+        R *= damping
+        R += (1 - damping) * Rn
+        Rp = np.maximum(R, 0)
+        Rp[:, 0] = R[:, 0]  # r(k,k) enters every a(i,k) unclipped
+        col_sum = np.bincount(flat, weights=Rp.ravel(), minlength=n)
+        An = col_sum[cols] - Rp
+        diag = An[:, 0].copy()  # a(k,k) = sum over i' != k of max(0, r(i',k))
+        np.minimum(An, 0, out=An)
+        An[:, 0] = diag
+        A *= damping
+        A += (1 - damping) * An
+        E = (A[:, 0] + R[:, 0]) > 0
+        hist[:, it % convergence_iter] = E
+        K = int(E.sum())
+        if it >= convergence_iter:
+            se = hist.sum(1)
+            if K > 0 and np.all((se == convergence_iter) | (se == 0)):
+                converged = True
+                break
+    ex = np.flatnonzero((A[:, 0] + R[:, 0]) > 0)
+    if len(ex) == 0:  # no exemplar emerged: fall back to the point with the largest self-evidence
+        ex = np.array([int(np.argmax(A[:, 0] + R[:, 0]))])
+    return ex, it + 1, converged
+
+
+def refine_exemplars(T: np.ndarray, ex: np.ndarray, n_cand: int = 2000, seed: int = 0) -> np.ndarray:
+    """sklearn's last AP step: within each cluster (members = nearest exemplar), the exemplar becomes the member
+    with the largest summed similarity to the others. Clusters above ``n_cand`` members search a random subset of
+    candidates (scored against every member). Returns the new exemplar indices (sorted, unique)."""
+    rng = np.random.default_rng(seed)
+    lab, _ = assign(T, T[ex])
+    out = []
+    for c in range(len(ex)):
+        mem = np.flatnonzero(lab == c)
+        if len(mem) == 0:
+            continue
+        cand = mem if len(mem) <= n_cand else rng.choice(mem, n_cand, replace=False)
+        score = np.zeros(len(cand))
+        for i in range(0, len(mem), 20_000):
+            score += (emd(T[cand], T[mem[i:i + 20_000]]) ** 2).sum(1)
+        out.append(int(cand[np.argmin(score)]))
+    return np.unique(np.array(out))
+
+
 @dataclass
 class ClaraResult:
     labels: np.ndarray  # 1..K per window

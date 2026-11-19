@@ -57,6 +57,22 @@ GRIDS: dict[str, list[dict]] = {
         {"method": "hmm_windows", "n_states": 24, "kappa": 100.0, "n_init": 4, "n_iter": 500, "seed": 1,
          "tag": "hmm_k24_init4_seed1"},
     ],
+    # candidate 1 (DEV-003's next step): sparse AP on the k-nearest-neighbour graph; k sweep up to the complete
+    # graph (= exact AP) on mini5, reference ap_exact_p1; levels 2 = exact AP on the level-1 exemplars
+    "knn_mini": [
+        *({"method": "ap_knn", "k": k, "n_jobs": 6, "tag": f"ap_knn_k{k}"} for k in (10, 30, 100, 300, 1000, 6960)),
+        {"method": "ap_knn", "k": 100, "n_jobs": 6, "seed": 1, "tag": "ap_knn_k100_seed1"},
+        *({"method": "ap_knn", "k": k, "levels": 2, "n_jobs": 6, "tag": f"ap_knn_k{k}_l2"} for k in (30, 100)),
+    ],
+    "knn_dev": [
+        *({"method": "ap_knn", "k": k, "n_jobs": 6, "tag": f"ap_knn_k{k}"} for k in (30, 100, 300, 1000)),
+        {"method": "ap_knn", "k": 100, "n_jobs": 6, "seed": 1, "tag": "ap_knn_k100_seed1"},
+        *({"method": "ap_knn", "k": k, "levels": 2, "n_jobs": 6, "tag": f"ap_knn_k{k}_l2"} for k in (100, 300)),
+    ],
+    "knn_full": [
+        *({"method": "ap_knn", "k": k, "n_jobs": 6, "tag": f"ap_knn_k{k}"} for k in (100, 300)),
+        *({"method": "ap_knn", "k": k, "levels": 2, "n_jobs": 6, "tag": f"ap_knn_k{k}_l2"} for k in (100, 300)),
+    ],
     # full data (all of mouse 021125_20, ~19 h): measures scale-up time/memory and whether more data sharpens HMM
     "full": [
         {"method": "ap_clara", "n_sample": 2000, "preference": "scaled", "tag": "ap_clara_scaled_2000"},
