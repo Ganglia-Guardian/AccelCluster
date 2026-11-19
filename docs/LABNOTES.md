@@ -625,3 +625,23 @@ Proposed rule 1 addition (not adopted; needs approval): exclude a session when >
 still with pitch < 0 (the gap is 1.5% → 8.4%), which drops those three sessions (one in the open arena, two in the
 3D arena of the primary test), then refit both vocabularies without them, since the fitting sets contain their
 stretches. Labels and readouts of the as-run vocabulary are in `ac-out/mitopark/analysis-A|B`; no statistics exist.
+
+**Video check (2026-11-19; full write-up and figures: `reports/imu-off-2026-11-19/`).** Two of the three are real,
+one is not:
+- 021626_2_mitop wk8 3D: the board is visible in full-resolution overhead frames lying in a pit of the terrain from
+  minute 11 (empty at minutes 5 and 10.5) to the end of the part (83 min); the IMU's orientation shifts twice, once
+  with the mouse beside the board. The part is named `10min_1`. Part 2 is normal.
+- 042425_2lc wk14 open: motionless, level board (ĝ_z −0.99, magnetometer flat) for 2 h while the mouse walks in every
+  frame; no board on the arena floor, so the logged board was outside the arena.
+- 021626_3_mitop wk16 3D: not board-off. 101 windows in pauses ≤ 1.2 s, nose down, between minutes 20.7 and 24.7; the
+  "moving" video speed was tracker jitter on a static rod while the mouse was out of the overhead view. The 8.4% above
+  used a different still definition and does not hold up (1.7% of windows on the 0.3 s grid).
+
+`scripts/imu_off_scan.py` (all 581 sessions, per second): still runs ≥ 60 s occur in 22 sessions; 18 have *flat*
+runs (board level, |ĝ_z| > 0.9, ĝ_x ≈ 0, magnetometer near-constant, either way up), which fits a board lying on a
+surface rather than a resting head; non-flat still runs are ≤ 107 s. In 12 of the 18 the flat run starts just after
+the length written in the part's folder name (e.g. `38min_1` → flat from 39.3 min, `26min_1_needs_cut_end` → 26.8):
+the experimenters name parts by usable length, and the pipeline uses the whole recording. Revised proposal (not
+adopted): cut parts at their named length, exclude sessions flat-still for > 50% of minutes 0–30, then the coverage
+rule. In minutes 0–30 this drops 042425_2lc wk14, 021626_2_mitop wk8 and 030926_f4 wk13 3D (87% covered after the
+cut), and keeps 021626_3_mitop wk16.

@@ -85,6 +85,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cohort", action="append", required=True, help="name=dir of per-animal outputs")
     ap.add_argument("--qc", action="append", required=True, help="name=session_qc.py table of that cohort")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--exclude", type=Path, default=None,
+                    help="csv with mouse, recording, reason: sessions to drop after the fitting stretches are drawn, "
+                         "so every other session keeps the stretch it had without the exclusion (sensitivity runs)")
     a = ap.parse_args(argv)
     cohorts, qcs = _kv(a.cohort), _kv(a.qc)
     rng = np.random.default_rng(SEED)
@@ -126,6 +129,13 @@ def main(argv: list[str] | None = None) -> None:
         mdir, w = windows[s.at[i, "mouse"]]
         st = choose_stretch(w[w["recording"] == s.at[i, "recording"]], s.at[i, "step"], rng)
         s.at[i, "fit_start_s"] = np.nan if st is None else st
+    if a.exclude is not None:
+        ex = pd.read_csv(a.exclude)
+        for r in ex.itertuples():
+            hit = (s["mouse"] == r.mouse) & (s["recording"] == r.recording)
+            if hit.sum() != 1:
+                raise ValueError(f"--exclude: {r.mouse} / {r.recording} matches {int(hit.sum())} sessions, not 1")
+            s.loc[hit, ["reason", "included", "fit_start_s"]] = [f"excluded: {r.reason}", False, np.nan]
     a.out.mkdir(parents=True, exist_ok=True)
     s.drop(columns="step").to_csv(a.out / "sessions.csv", index=False)
     print(f"{len(s)} sessions, {int(s['included'].sum())} included; no fitting stretch: "
