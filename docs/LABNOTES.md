@@ -645,3 +645,32 @@ the experimenters name parts by usable length, and the pipeline uses the whole r
 adopted): cut parts at their named length, exclude sessions flat-still for > 50% of minutes 0–30, then the coverage
 rule. In minutes 0–30 this drops 042425_2lc wk14, 021626_2_mitop wk8 and 030926_f4 wk13 3D (87% covered after the
 cut), and keeps 021626_3_mitop wk16.
+
+**Refit without the three flagged sessions (2026-11-19, sensitivity check; `ac-out/mitopark-imuoff/`, compared with
+`scripts/mitopark_compare_runs.py`).** To separate the exclusion from refit noise, the original data were also
+relabelled with the other models the vocabulary rule could have picked (`vocabulary.py --k-v/--model --write-to`,
+`mitopark_analysis.py label --vocabulary`; `ac-out/mitopark-altvocab/`). Primary readout per session (3D high,
+minutes 0–30), Spearman ρ against the as-run labels; per-animal slopes as in the stats step; slope change in
+between-animal SDs:
+
+| comparison | model | session ρ | vertical windows shared (Jaccard) | slope r | max slope change |
+|---|---|---|---|---|---|
+| A refit | K96 seed 2 (same as run) | 0.99 | 0.87 | 0.98 common sessions, 0.77 own | 2.2 SD (wk8 dropped) |
+| A same data | K96 seed 0 / seed 1 | 0.78 / 0.81 | 0.61 / 0.78 | 0.96 / 0.94 | 0.8 / 1.2 SD |
+| B refit | K96 seed 0 (K_v tie broken) | 0.22 | 0.21 | 0.24 common, 0.37 own | 2.7 SD |
+| B refit, forced | K80 seed 1 (as run) | 0.84 | 0.61 | 0.86 common, 0.58 own | 2.7 SD |
+| B same data | K96 seed 2 (other side of the tie) | 0.65 | 0.31 | 0.77 | 1.8 SD |
+| B same data | K80 seed 0 / seed 2 | 0.78 / 0.54 | 0.37 / 0.37 | 0.72 / 0.80 | 3.0 / 2.0 SD |
+
+- 021626_2_mitop wk8 (board in the pit) scores vertical share 0.56–0.64 under all 7 models that include it, 11–37× the
+  session median and above every model's 99th percentile. It alone moves that animal's slope by 2.2 (A) and 2.7 (B) SD,
+  steeper towards a decline over weeks. It has to go under any model.
+- Design A: the same model is chosen after the refit and nothing else moves. Other seeds at K96 on the same data
+  agree less (ρ ~0.8), but per-animal slopes stay close (r ≥ 0.94, ≤ 1.2 SD).
+- Design B: K_v was a tie in the as-run vocabulary (K80 and K96 both 40.67 stable states; ties go to the smaller K);
+  the refit breaks it to K96. Independently of any exclusion, the B readout depends on the model: another seed or
+  the other side of the tie moves slopes by 1.8–3.0 SD and shares only 31–37% of the vertical windows. B's vertical
+  states are rare (1–3% of windows) and several sit right at the 1/3 cut (vertical share 0.32–0.36).
+- No statistics exist and the key is held, so an amendment is still blind. Options (the user's call): average the
+  readout over the seeds at K_v; a model-free readout (share of windows whose own dynamic acceleration is > 1/3
+  vertical); or keep it and report the seed sensitivity.

@@ -8,6 +8,10 @@ half-model A of the seed with the most such states at K_v; states with J >= 0.6 
 merged into the kept state with the highest normalised kinematic affinity W_ij / sqrt(W_ii W_jj),
 W = Σ_t r_t r_tᵀ over emission-only responsibilities. Writes ``vocabulary.json`` and ``vocabulary_labels.npy``
 (per window, 1..V, 0 = unlabelled) into ``--dir``.
+
+Sensitivity checks only (not the pre-registered rule): ``--k-v`` fixes K_v (the seed is still chosen by the rule),
+``--model`` fixes the model, and ``--write-to`` puts both outputs in another directory so the run's own vocabulary
+stays untouched.
 """
 
 from __future__ import annotations
@@ -50,7 +54,12 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--dir", type=Path, required=True)
+    p.add_argument("--k-v", type=int, help="sensitivity check: use this K_v instead of the rule's")
+    p.add_argument("--model", help="sensitivity check: use this model (e.g. n_states80_seed0) instead of the rule's")
+    p.add_argument("--write-to", type=Path, help="where vocabulary.json / vocabulary_labels.npy go (default --dir)")
     a = p.parse_args()
+    dst = a.write_to or a.dir
+    dst.mkdir(parents=True, exist_ok=True)
     ds = open_dataset(a.out)
     jac, n_keep = {}, {}
     for f in sorted(a.dir.glob("*_A.pkl")):
@@ -61,7 +70,11 @@ def main() -> None:
         n_keep[base] = int((jac[base] >= KEEP_J).sum())
     by_k = pd.Series(n_keep).groupby(lambda b: int(b.split("_")[1].removeprefix("states"))).mean()
     k_v = int(by_k[by_k == by_k.max()].index.min())
-    model = max((b for b in n_keep if b.startswith(f"n_states{k_v}_")), key=lambda b: (n_keep[b], b))
+    if a.model:
+        k_v = int(a.model.split("_")[1].removeprefix("states"))
+    elif a.k_v:
+        k_v = a.k_v
+    model = a.model or max((b for b in n_keep if b.startswith(f"n_states{k_v}_")), key=lambda b: (n_keep[b], b))
     m = pickle.loads((a.dir / f"{model}_A.pkl").read_bytes())
     lab = pickle.loads((a.dir / f"{model}_A_levels.pkl").read_bytes())["labels"]
     A = normalised_affinity(m.responsibilities(ds))
@@ -72,7 +85,7 @@ def main() -> None:
     vocab_id = {s: i + 1 for i, s in enumerate(kept)}  # 1..V in state order
     lut = np.concatenate([[0], [vocab_id[t] for t in target]])
     vlab = lut[lab]
-    np.save(a.dir / "vocabulary_labels.npy", vlab)
+    np.save(dst / "vocabulary_labels.npy", vlab)
     kin = window_kinematics(ds).assign(v=vlab)
     prof = kin[kin.v > 0].groupby("v").agg(
         usage=("pitch", "size"), pitch=("pitch", "mean"), av2=("av2", "mean"), ah2=("ah2", "mean"),
@@ -85,11 +98,12 @@ def main() -> None:
     prof["merged_states"] = [int((target == kept[v - 1]).sum()) for v in prof.index]
     prof = prof.drop(columns=["av2", "ah2"]).round(3)
     vert = prof[prof.vertical_share > 1 / 3]
-    res = {"stable_states_per_K": by_k.round(2).to_dict(), "K_v": k_v, "model": model, "V": len(kept),
+    res = {"stable_states_per_K": by_k.round(2).to_dict(),
+           "stable_states_per_model": dict(sorted(n_keep.items())), "K_v": k_v, "model": model, "V": len(kept),
            "state_to_vocab": lut[1:].tolist(),  # model state k (1..K) -> vocabulary state; labels other data
            "n_vertical": len(vert), "vertical_usage": round(float(vert.usage.sum()), 4),
            "states": prof.reset_index().to_dict("records")}
-    (a.dir / "vocabulary.json").write_text(json.dumps(res, indent=1, default=float))
+    (dst / "vocabulary.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: v for k, v in res.items() if k != "states"}, indent=1, default=float))
 
 

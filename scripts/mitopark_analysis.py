@@ -58,9 +58,11 @@ def nearest_level(levels: dict, graph: str, n_star: int) -> int:
     return int(avail[np.lexsort((avail, np.abs(avail - n_star)))][0])
 
 
-def load_vocabulary(fit: Path, run: str) -> dict:
+def load_vocabulary(fit: Path, run: str, path: Path | None = None) -> dict:
+    """The run's frozen vocabulary, or ``path`` (a vocabulary.json written by vocabulary.py --write-to for a
+    sensitivity check); the model, its levels and the level stability always come from the run."""
     res = fit / "resolution" / run / "frac1_block150"
-    voc = json.loads((res / "vocabulary.json").read_text())
+    voc = json.loads((path or res / "vocabulary.json").read_text())
     lev = pickle.loads((res / f"{voc['model']}_A_levels.pkl").read_bytes())
     ls = json.loads((res / "level_stability.json").read_text())
     n = {g: nearest_level(lev, g, int(ls["graphs"][g]["n_star"])) for g in ("kinematic", "transition")}
@@ -116,7 +118,7 @@ def readouts_of(sel: pd.DataFrame, n_kin: int, span_s: float) -> dict:
 
 
 def label_main(a: argparse.Namespace) -> None:
-    voc = load_vocabulary(a.fit, a.run)
+    voc = load_vocabulary(a.fit, a.run, a.vocabulary)
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "vocabulary_used.json").write_text(json.dumps({k: v for k, v in voc.items()}, indent=1))
     cohorts = {k: Path(v) for k, v in (s.split("=", 1) for s in a.cohort)}
@@ -380,6 +382,7 @@ def main(argv: list[str] | None = None) -> None:
     lb = sub.add_parser("label")
     lb.add_argument("--fit", type=Path, required=True)
     lb.add_argument("--run", default="hmm-vocab")
+    lb.add_argument("--vocabulary", type=Path, help="sensitivity check: another vocabulary.json (default: the run's)")
     lb.add_argument("--cohort", action="append", required=True)
     lb.add_argument("--sessions", type=Path, required=True)
     lb.add_argument("--out", type=Path, required=True)
