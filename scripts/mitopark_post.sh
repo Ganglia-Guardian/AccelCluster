@@ -11,6 +11,8 @@ log() { echo "[$(date '+%F %T')] $*" | tee -a "$O/$RUN.post.log.txt"; }
 step() { local name="$1"; shift; log "START $name"; local s; s=$(date +%s)
          if "$@" >> "$O/$RUN.$name.out" 2>&1; then log "OK    $name ($(( $(date +%s) - s )) s)"
          else log "FAIL  $name ($(( $(date +%s) - s )) s), see $RUN.$name.out"; return 1; fi; }
+[ -f "$O/$RUN.OK" ] || { log "vocabulary run $RUN did not finish both designs ($RUN.OK missing): nothing to label"
+                          touch "$O/$RUN.post.DONE"; exit 1; }
 docker build -q -f /work/AccelCluster/env/Dockerfile -t accelcluster:dev /work/AccelCluster >> "$O/$RUN.build.out" 2>&1
 for x in A B; do
   # shellcheck disable=SC2086

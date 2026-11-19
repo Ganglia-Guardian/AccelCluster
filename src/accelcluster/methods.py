@@ -121,6 +121,8 @@ class HMMWindows(Method):
         order = np.argsort(ds.windows["part_id"].map({p.part_id: i for i, p in enumerate(ds.parts)}).to_numpy(),
                            kind="stable")
         lengths = self._lengths(ds)
+        from .hmm_scaling import StopOnNaNMonitor
+
         impl = self.cfg.get("implementation", "scaling")
         if impl == "scaling":
             from .hmm_scaling import NormalizedScalingGaussianHMM as hmm_cls
@@ -128,36 +130,57 @@ class HMMWindows(Method):
             hmm_cls = GaussianHMM
         else:
             raise ValueError(f"implementation must be 'log' or 'scaling', got {impl!r}")
-        # EM finds local optima: n_init restarts from different k-means inits, keep the best log-likelihood
-        runs = []
-        fallbacks = 0
-        for r in range(self.cfg.get("n_init", 1)):
-            kw = {"n_components": k, "covariance_type": "diag", "n_iter": self.cfg.get("n_iter", 200),
-                  "random_state": seed * 1000 + r, "transmat_prior": 1.0 + kappa * np.eye(k),
-                  "tol": self.cfg.get("tol", 1e-3)}
-            h = hmm_cls(**kw)
+        def attempt(cls, kw):
+            h = cls(**kw)
+            h.monitor_ = StopOnNaNMonitor(h.tol, h.n_iter, h.verbose)
             try:
                 h.fit(Z[order], lengths)
                 score = float(h.score(Z[order], lengths))
+            except ValueError as e:
+                if "(got nan)" not in str(e):
+                    raise
+                score = float("nan")
+            return h, score
+
+        # EM finds local optima: n_init restarts from different k-means inits, keep the best log-likelihood.
+        # A restart can empty a state (no window left in it: its mean is 0/0 and the whole model turns NaN). Such a
+        # restart is discarded and replaced by the next restart seed, so the fit is still the best of n_init valid
+        # restarts; a fit where no restart failed uses exactly the seeds it used before this rule (2026-11-18).
+        n_init = self.cfg.get("n_init", 1)
+        runs, failed = [], []
+        fallbacks = 0
+        r = 0
+        while len(runs) < n_init and r < 3 * n_init:
+            kw = {"n_components": k, "covariance_type": "diag", "n_iter": self.cfg.get("n_iter", 200),
+                  "random_state": seed * 1000 + r, "transmat_prior": 1.0 + kappa * np.eye(k),
+                  "tol": self.cfg.get("tol", 1e-3)}
+            r += 1
+            try:
+                h, score = attempt(hmm_cls, kw)
             except ValueError as e:
                 # Scaling can still underflow when a window is plausible only under a state the current transition
                 # matrix makes unreachable (transition probability exactly 0). Redo this restart in log space from the
                 # same initialisation: exact, only slower.
                 if impl != "scaling" or "underflow" not in str(e):
                     raise
-                h = GaussianHMM(implementation="log", **kw)
-                h.fit(Z[order], lengths)
-                score = float(h.score(Z[order], lengths))
+                h, score = attempt(lambda **a: GaussianHMM(implementation="log", **a), kw)
                 fallbacks += 1
+            if not (np.isfinite(score) and all(np.isfinite(getattr(h, a)).all()
+                                               for a in ("startprob_", "transmat_", "means_", "covars_"))):
+                failed.append(kw["random_state"])
+                continue
             mon = h.monitor_  # note: hmmlearn's monitor_.converged is also True when n_iter is exhausted
             runs.append((score, h, int(mon.iter)))
+        if not runs:
+            raise RuntimeError(f"hmm_windows K{k} seed {seed}: every restart emptied a state ({r} tried)")
         best = max(runs, key=lambda x: x[0])
         self.hmm = best[1]
         self.info = {"K": k, "pca_dims": int(self.pca.n_components_), "n_init": len(runs), "n_iter": best[2],
                      "implementation": impl, "log_fallbacks": fallbacks,
                      "hit_max_iter": best[2] >= self.hmm.n_iter, "loglik": best[0],
                      "restart_logliks": [round(x[0], 1) for x in runs],
-                     "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs)}
+                     "restarts_hit_max_iter": sum(x[2] >= self.hmm.n_iter for x in runs),
+                     "failed_restarts": len(failed), "failed_restart_seeds": failed}
 
     def window_labels(self, ds: Dataset) -> np.ndarray:
         Z = self.pca.transform(self.scaler.transform(self._features(ds)))

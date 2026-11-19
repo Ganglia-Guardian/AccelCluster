@@ -29,7 +29,10 @@ design() {
   step "vocabulary_$1" $R python /src/scripts/vocabulary.py --out "$d" --dir "$res"
 }
 docker build -q -f /work/AccelCluster/env/Dockerfile -t accelcluster:dev /work/AccelCluster >> "$O/$RUN.build.out" 2>&1
-design A "$JOBS_A" & design B "$JOBS_B" & wait
+design A "$JOBS_A" & pa=$!
+design B "$JOBS_B" & pb=$!
+wait $pa; sa=$?; wait $pb; sb=$?
+[ "$sa" -eq 0 ] && [ "$sb" -eq 0 ] && touch "$O/$RUN.OK"  # mitopark_post.sh runs only after a full success
 {
   echo "== log"; cat "$O/$RUN.log.txt"
   for x in A B; do
@@ -37,9 +40,10 @@ design A "$JOBS_A" & design B "$JOBS_B" & wait
     echo "== design $x: split-half stability"; tail -n 20 "$O/$RUN.stability_$x.out"
     echo "== design $x: level stability"; grep -E "^(kinematic|transition)" "$O/$RUN.levels_$x.out"
     echo "== design $x: vocabulary"; cat "$O/$RUN.vocabulary_$x.out"
-    echo "== design $x: log-space fallbacks / restarts at the iteration cap"
+    echo "== design $x: log-space fallbacks / restarts at the iteration cap / replaced restarts"
     grep -ho '"log_fallbacks": [0-9]*' "$res"/*.json | sort | uniq -c
     grep -ho '"restarts_hit_max_iter": [0-9]*' "$res"/*.json | sort | uniq -c
+    grep -ho '"failed_restarts": [0-9]*' "$res"/*.json | sort | uniq -c  # emptied-state restarts replaced (SPEC amendment 1)
   done
 } > "$O/$RUN.summary.txt" 2>&1
 log "DONE"; touch "$O/$RUN.DONE"

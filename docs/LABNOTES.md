@@ -589,7 +589,8 @@ windows of all 18 mice.
 - Centroid speed: tracker jumps removed (`tracking.clean_track`, 2026-11-17; BENCHMARKS "centroid-speed cleanup");
   η² of every saved run is 3–15× higher with the cleaned track (e.g. full HMM K24 0.021 → 0.074). Re-read
   external-validity conclusions that used the old η².
-- hmm_windows K64 on mini5 seed 0 ends in a NaN startprob (both implementations; likely an emptied state).
+- hmm_windows K64 on mini5 seed 0 ends in a NaN startprob (both implementations; an emptied state). Fixed
+  2026-11-18: emptied restarts are replaced by the next seed (SPEC MitoPark amendment 1).
 
 ## MitoPark cohort 2: wireless data loss follows the calendar (2026-11-18, genotype-blind)
 

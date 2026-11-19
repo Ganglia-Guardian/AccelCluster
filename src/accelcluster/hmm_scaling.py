@@ -13,7 +13,18 @@ from __future__ import annotations
 
 import numpy as np
 from hmmlearn import _hmmc  # ty: ignore[missing-module-member]  (compiled extension, no type stubs)
+from hmmlearn.base import ConvergenceMonitor
 from hmmlearn.hmm import GaussianHMM
+
+
+class StopOnNaNMonitor(ConvergenceMonitor):
+    """hmmlearn's convergence monitor, but EM also stops once the log-likelihood is NaN (an emptied state: its mean is
+    0/0) instead of running the remaining iterations on NaN parameters; hmmlearn's own test never fires on NaN
+    (NaN - x < tol is False). Used by both implementations in ``methods.HMMWindows``."""
+
+    @property
+    def converged(self):
+        return super().converged or (len(self.history) > 0 and not np.isfinite(self.history[-1]))
 
 
 class NormalizedScalingGaussianHMM(GaussianHMM):

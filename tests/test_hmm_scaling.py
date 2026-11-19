@@ -53,10 +53,6 @@ def test_em_from_the_same_start_follows_the_log_implementation():
 
 
 def test_hmm_windows_falls_back_to_log_space_when_scaling_underflows(monkeypatch):
-    from types import SimpleNamespace
-
-    import pandas as pd
-
     from accelcluster import hmm_scaling
     from accelcluster.methods import make_method
 
@@ -71,10 +67,60 @@ def test_hmm_windows_falls_back_to_log_space_when_scaling_underflows(monkeypatch
             raise ValueError("forward pass failed with underflow; consider using implementation='log' instead")
 
     monkeypatch.setattr(hmm_scaling, "NormalizedScalingGaussianHMM", Underflowing)
+    m = make_method({"method": "hmm_windows", "n_states": 2, "n_init": 2, "n_iter": 5})
+    m.fit(_tiny_dataset(), seed=0)
+    assert calls["n"] == 2 and m.info["log_fallbacks"] == 2 and m.hmm.implementation == "log"
+
+
+def _tiny_dataset():
+    from types import SimpleNamespace
+
+    import pandas as pd
+
     rng = np.random.default_rng(0)
     cdf = np.cumsum(rng.dirichlet(np.ones(4), 400), axis=1)
     windows = pd.DataFrame({"part_id": ["p"] * 400})
-    ds = SimpleNamespace(window_cdf=cdf, bin_counts=[4], windows=windows, parts=[SimpleNamespace(part_id="p")])
+    return SimpleNamespace(window_cdf=cdf, bin_counts=[4], windows=windows, parts=[SimpleNamespace(part_id="p")])
+
+
+def test_monitor_stops_em_once_the_log_likelihood_is_nan():
+    from accelcluster.hmm_scaling import StopOnNaNMonitor
+
+    mon = StopOnNaNMonitor(1e-3, 100, False)
+    mon.report(-10.0)
+    mon.report(-5.0)
+    assert not mon.converged
+    mon.report(float("nan"))
+    assert mon.converged and mon.iter == 3
+
+
+def test_hmm_windows_replaces_a_restart_that_empties_a_state(monkeypatch):
+    import pickle
+
+    from accelcluster import hmm_scaling
+    from accelcluster.methods import make_method
+
+    real = hmm_scaling.NormalizedScalingGaussianHMM
+
+    class Emptying(real):
+        def fit(self, X, lengths=None):
+            super().fit(X, lengths)
+            if self.random_state == 0:  # what an emptied state leaves behind
+                self.startprob_ = np.full(self.n_components, np.nan)
+            return self
+
+    monkeypatch.setattr(hmm_scaling, "NormalizedScalingGaussianHMM", Emptying)
     m = make_method({"method": "hmm_windows", "n_states": 2, "n_init": 2, "n_iter": 5})
-    m.fit(ds, seed=0)
-    assert calls["n"] == 2 and m.info["log_fallbacks"] == 2 and m.hmm.implementation == "log"
+    m.fit(_tiny_dataset(), seed=0)
+    assert m.info["failed_restarts"] == 1 and m.info["failed_restart_seeds"] == [0]
+    assert m.info["n_init"] == 2 and all(np.isfinite(m.info["restart_logliks"]))
+    assert isinstance(m.hmm.monitor_, hmm_scaling.StopOnNaNMonitor)
+    pickle.dumps(m.hmm.monitor_)  # fits are saved as pickles: the monitor must be a module-level class
+
+
+def test_hmm_windows_seeds_are_unchanged_when_no_restart_fails():
+    from accelcluster.methods import make_method
+
+    m = make_method({"method": "hmm_windows", "n_states": 2, "n_init": 2, "n_iter": 5})
+    m.fit(_tiny_dataset(), seed=1)
+    assert m.info["failed_restarts"] == 0 and m.hmm.random_state in (1000, 1001)

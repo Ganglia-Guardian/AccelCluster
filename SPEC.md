@@ -227,3 +227,13 @@ Everything up to the frozen vocabulary and its readouts is genotype-blind.
    - **Sex:** unknown for cohort 1, so not in the model; once known, added as a covariate in a sensitivity analysis.
 7. **Device QC** (Harp registers 43–55): per part TX retries, RX quality, battery and temperature are kept with the
    session table; they explain the July 2026 loss (QC README) and are not used for selection beyond rule 1.
+
+**Amendment 1 (2026-11-18, after the first fitting run, before any labelling or genotype contact).** The first run
+stopped when EM restarts emptied a state (its mean becomes 0/0 and the model NaN; "startprob_ must sum to 1 (got
+nan)"): 2 of design A's 42 fits and 3 of design B's 42 (A K96 s2 half B, K80 s2 B; B K96 s0 A, K96 s1 A, K32 s0 B);
+the other 79 fits are unaffected (no NaN). Rule: a restart that ends with non-finite parameters is discarded and
+replaced by the next restart seed (`seed × 1000 + r`, r continuing past n_init, at most 3 × n_init tried), so every
+fit is the best of 2 valid restarts; EM also stops at the first NaN log-likelihood instead of running to the cap.
+Fits without a failed restart use exactly the seeds they used before, so only the 5 missing fits are rerun. The
+replaced restarts are recorded per fit (`failed_restarts`, `failed_restart_seeds`). Same failure as mini5 K64 seed 0
+(BENCHMARKS, log vs scaling), which this rule now fits (seed 0 empties, seed 1 converges).

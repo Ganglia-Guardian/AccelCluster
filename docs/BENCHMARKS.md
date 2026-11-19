@@ -342,7 +342,9 @@ and 2.6× (full K96, 53.7 → 20.5 s/iter) for hmmlearn's plain scaling.
   back to the log-likelihood; that is exact (the constants cancel in the scaled lattices, posteriors and xi), so it
   matches the log implementation (table; `tests/test_hmm_scaling.py`).
 - mini5 K64 seed 0 fails in **both** implementations ("startprob_ must sum to 1 (got nan)", most likely an emptied
-  state: 64 states on 6,961 windows). Not caused by scaling; open.
+  state: 64 states on 6,961 windows). Not caused by scaling. Resolved 2026-11-18: an emptied restart is now replaced
+  by the next restart seed and EM stops at the first NaN (SPEC, MitoPark protocol amendment 1); this fit then
+  converges from restart seed 1 (265 iterations, 34 s including the stopped restart).
 - Adopted: `implementation="scaling"` (the underflow-safe class) is the hmm_windows default from this commit on;
   `"log"` reproduces earlier runs and gives the same labels. GPU deferred (LABNOTES, compute).
 
