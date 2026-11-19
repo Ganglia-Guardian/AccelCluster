@@ -55,6 +55,13 @@ Each entry: what MATLAB did, what we do, why, evidence, status. Status values: P
   the behaviour; it depends on how much data is pooled, which is a problem for comparing cohorts of different sizes.
   Seed 0 vs 1 ARI = 0.35; draw stability 0.33–0.40. Session sensitivity is unaffected (0.43 / 0.42 / 0.43), so the
   partition is unstable, but the usage information it carries is stable.
+- **Sparse kNN AP (2026-11-19, `ap_knn`, commit fef454e; BENCHMARKS "sparse kNN affinity propagation"):** MEASURED —
+  **REJECTED.** K is set by the neighbour count (K·k/N ≈ 0.9–1.8), not the preference. Agreement with exact AP on
+  mini5 is 0.04–0.41 for k ≤ 300 and reaches 0.90 only at k = N/7 (complete graph 0.91). A coarse vocabulary at
+  MitoPark scale would need k ≥ 7,000–27,000 (90–370 GB, arithmetic), so the N² cost returns. At feasible k on dev30
+  and full no fit converges in 1000 iterations. Split-half ARI on dev30 is 0.39–0.44 at K 50–115, against the HMM's
+  0.50 at K 48–64. Two-level AP needs a second preference with no rule. AP stays the baseline only; the HMM route
+  (SPEC candidate 2) stands.
 
 ## DEV-004 — Fix: arena / connection arguments swapped
 - **MATLAB:** `VPAPPAxes(…, arena, connect, …)` is called as `VPAPPAxes(…, connect, arena, …)` from

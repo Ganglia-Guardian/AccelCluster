@@ -399,3 +399,50 @@ disjoint halves of the animals (3 splits). Mean ± SE over held-out animals (F, 
 Round 1: 18 mice, 3.52 M windows (~293 h); round 2: 13 mice. Wall time: round 1 75 min, round 2 63 min (28 fits each,
 12 workers). No variant passes the pre-registered rule in either round; legacy stays. Results JSON:
 `ac-out/wt1/mounting_test.json`, `ac-out/wt2/mounting_test.json` (lab PC).
+
+### mini5 / dev30 / full, 2026-11-19 — sparse kNN affinity propagation (DEV-003; commit fef454e)
+
+`ap_knn`: AP with messages only on the k-nearest-neighbour emd graph plus self (Frey & Dueck 2007, sparse form;
+memory O(N·k)), MATLAB preference rule (global min similarity; from 2 M random pairs when N is large), damping 0.9,
+≤ 1000 iterations, sklearn's exemplar refinement, labels = nearest exemplar. `levels: 2` runs exact AP on the
+level-1 exemplars. `ac-bench --grid knn_mini / knn_dev / knn_full` (lab PC, container; `ac-out/knn-ap/`). Until 07:20
+the MitoPark refit ran alongside (load average up to 68 on 32 threads), so fit times are upper bounds. ARI is against
+exact AP on mini5 (seed ceiling 0.993); dev30 and full have no exact AP, so there it is against sampled AP (CLARA
+n = 2000, itself seed ARI 0.35 on dev30): agreement with a noisy reference, not fidelity.
+
+| set (N windows) | k | K | ARI vs reference | converged | fit s | peak GB | session acc |
+|---|---|---|---|---|---|---|---|
+| mini5 (6,961) | 10 / 30 / 100 / 300 | 636 / 272 / 100 / 41 | 0.04 / 0.08 / 0.19 / 0.41 | k10 no, rest yes | 5–41 | 1.6 | 0.53 / 0.44 / 0.47 / 0.46 |
+| mini5 | 1000 (N/7) | 25 | **0.90** | yes | 75 | 1.7 | 0.39 |
+| mini5 | 6960 (complete graph) | 25 | **0.91** | yes | 668 | 4.9 | 0.34 |
+| mini5 | exact AP (reference) | 24 | 1 | | 100 | 2.4 | 0.36 |
+| dev30 (41,762) | 30 / 100 / 300 / 1000 | 1642 / 597 / 231 / 106 | 0.05 / 0.12 / 0.23 / 0.33 | none (cap) | 99 / 272 / 674 / 2278 | 1.6–4.3 | 0.46 / 0.45 / 0.43 / 0.45 |
+| full (226,724) | 100 / 300 | 3410 / 1315 | 0.09 / 0.15 | none (cap) | 1654 / 2794 | 3.2 / 6.9 | 0.37 / 0.40 |
+
+Also: k100 with seed 1 gives the same K (mini5 97, dev30 597); preference × 4 / × 16 at k100 on mini5 gives K 99 / 101
+(unconverged). Two levels with the MATLAB preference collapse: K 4 / 2 (mini5 k30 / k100), 5 / 4 (dev30 k100 / k300),
+17 / 7 (full); a level-2 preference × 0.1 / × 0.03 on mini5 gives K 8 / 19 with ARI vs exact AP 0.31 / 0.42.
+
+**Split-half stability** (`ac-stability --knob k`, dev30, interleaved 300 s blocks as the HMM curve above, 3 seeds,
+27 min wall):
+
+| k | K of the half-models | ARI A vs B, mean ± SE | HMM at about the same K |
+|---|---|---|---|
+| 1000 | 49–73 | 0.44 ± 0.01 | K48 0.50 ± 0.03 |
+| 600 | 66–70 | 0.40 ± 0.01 | K64 0.50 ± 0.01 |
+| 300 | 111–118 | 0.39 ± 0.01 | — |
+
+Findings:
+1. **K is set by k, not by the preference.** K·k/N stays between 0.9 and 1.8 for k ≤ 300 on all three sets (3.6 at
+   mini5 k1000): an exemplar can only
+   collect windows that have it among their k neighbours. So the number of clusters is a graph parameter and grows
+   with N at fixed k, like sampled AP's.
+2. **Fidelity to exact AP comes back only as k approaches N/K** (k300 0.41, k1000 = N/7 0.90). For a vocabulary of
+   K 24–96 at MitoPark design B size (428k windows) that means k of at least 7,000–27,000 (K·k/N ≥ 1.5), i.e.
+   3–11 × 10⁹ edges at ~32 bytes each (90–370 GB; arithmetic, not run). The N² cost returns.
+3. At feasible k on dev30 and full, no fit converged within 1000 iterations, and the one-level partitions share little
+   with sampled AP (≤ 0.33) or the HMM (≤ 0.20). Session sensitivity at matched K is no better than the HMM's (dev30 K106
+   0.45; HMM K24 0.46–0.47).
+4. Two-level AP needs a second preference with no rule to set it; tuned on mini5 it lands as far from exact AP (0.42)
+   as exact AP at another preference is (p0.5 vs p1: 0.45; p2 vs p1: 0.48).
+5. Split-half ARI 0.39–0.44 at K 50–115, below the HMM's 0.50 at K 48–64.
