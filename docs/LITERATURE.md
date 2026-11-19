@@ -27,14 +27,16 @@ The Champalimaud Foundation lists a project "Behavior phenotyping using motion s
 | family | examples | how | time structure | scales to many animals/sessions | notes |
 |---|---|---|---|---|---|
 | window histograms + exemplar clustering | Klaus 2017; **this pipeline** | fixed 300 ms windows → feature histograms → EMD → affinity propagation | none (windows independent) | no: O(N²) memory | K set by AP preference, not learned |
-| state-space / HMM | MoSeq (Wiltschko 2015, depth video AR-HMM); **keypoint-MoSeq** (Weinreb 2024 Nat Methods 21:1329); HMMs for accelerometers (Leos-Barajas 2017 MEE 8:161) | latent discrete states with (auto-regressive) emissions; durations from data | explicit | yes (linear in data) | keypoint-MoSeq reports better transition detection than B-SOiD, VAME, MotionMapper (verified, abstract level); a "stickiness" prior sets the timescale |
+| state-space / HMM | MoSeq (Wiltschko 2015, depth video AR-HMM); **keypoint-MoSeq** (Weinreb 2024 Nat Methods 21:1329); HMMs for accelerometers (Leos-Barajas 2017 MEE 8:161) | latent discrete states with (auto-regressive) emissions; durations from data | explicit | yes (linear in data) | keypoint-MoSeq reports better transition detection than B-SOiD, VAME, MotionMapper (verified, full text: §6.1); a "stickiness" prior sets the timescale |
+| change points + mixture | DISSeCT (Fayat 2025 PLoS Biol; head IMU only, verified: §6.2) | kernel change-point segments of variable length → 240 features → PCA → GMM (BIC) → optional categorical HMM on the cluster sequence | segments of variable length; HMM over clusters | yes (CPU, ~5 min for 8.6 h) | first unsupervised rodent mapping from IMU alone; validated by blind video labels and in a 6-OHDA/L-DOPA mouse model |
 | embed then cluster | MotionMapper (Berman 2014; wavelets → t-SNE → watershed, from memory); B-SOiD (Hsu & Yttri 2021 Nat Commun; UMAP → HDBSCAN → random forest for all frames, verified); VAME (Luxem 2022 Commun Biol; RNN-VAE → motifs, verified) | non-linear embedding, density clustering, then a classifier/encoder to label everything | via wavelets / RNN | yes, through the classifier/encoder | B-SOiD: >90% agreement of the RF with HDBSCAN labels on held-out frames (verified) |
 | supervised / active learning | A-SOiD, SimBA, DeepEthogram (from memory) | train on labelled examples | varies | yes | use when target behaviours are known |
 
 Accelerometer-specific: Leos-Barajas et al. 2017 argue HMMs are the main tool for the serial dependence in
 accelerometer data (supervised and unsupervised; shark and eagle case studies). They warn that unsupervised states need
 not map to named behaviours (verified). I did not find a rodent IMU study using MoSeq-style AR-HMMs, so applying one to
-our IMU would be new and needs its own validation.
+our IMU would be new and needs its own validation. The closest rodent precedent is DISSeCT (§6.2): change-point
+segments of head IMU data clustered with a Gaussian mixture, not an AR-HMM.
 
 ## 3. Disease-model and group-comparison applications
 
@@ -156,6 +158,231 @@ instead of the whole partition, so a small reproducible cluster survives among u
 3. Validate with a K-vs-N saturation curve at fixed criterion; levelling off is evidence the vocabulary describes the
    behaviour and not the recording length.
 
+## 6. Full-text reviews: keypoint-MoSeq, DISSeCT, Leos-Barajas 2017 (added 2026-11-19)
+
+All three read in full; local copies in the work folder's `papers/`. Everything in §6.1–6.3 is verified against the
+full text unless marked otherwise.
+
+### 6.1 Keypoint-MoSeq (Weinreb et al. 2024, Nat Methods 21:1329)
+
+**Method.**
+- Model: a switching linear dynamical system. Discrete syllables (sticky HDP prior, weak-limit truncation N = 100,
+  γ = 1,000, α = 100) drive an AR(3) process on a low-dimensional pose (PCA of egocentric keypoints, PCs to 90% of
+  variance: 4–6). Pose plus latent centroid and heading generate the keypoints through a heavy-tailed (Student-t) noise
+  model, whose per-frame, per-keypoint scale prior is set from the tracker's confidence.
+- Why the hierarchy: keypoint jitter (frame-to-frame errors about as large as the spread between human labellers) made
+  plain AR-HMM MoSeq on keypoints flicker. Low-pass, median and Gaussian smoothing did not fix it, and smoothing also
+  blurred real transitions.
+- Fitting: Gibbs sampling in two stages. First an AR-HMM on fixed PCA trajectories (keypoints with confidence < 0.5
+  interpolated, small uniform noise added), then the full model initialised from it, run for 500 iterations. Takes
+  30–60 min per 5 h of data on a consumer GPU; cost is linear in data.
+- Timescale and number of syllables: κ is tuned per dataset to a median syllable duration of 400 ms (depth MoSeq's
+  changepoint timescale), and states used < 0.5% of the time are dropped.
+  - About 25 syllables from 2D keypoints and about 50 from depth video.
+  - 3D keypoints split rears and turns more finely, but transition timing stays the same.
+- Run-to-run variability: seeds give different segmentations. Runs are ranked post hoc by an expected marginal
+  likelihood (EML): the mean log-likelihood of the other runs' pose trajectories under one run's AR parameters.
+  - EML is lowest for outlier runs and correlates with a run's mean NMI to the other runs (P = 0.005), so it picks the
+    run closest to the consensus.
+  - The alternative they offer: analyse the whole ensemble.
+  - Held-out likelihood is intractable for this model.
+
+**Validation (the part most relevant to us).** There is no single accuracy number; instead there are several
+orthogonal checks, each repeated over 20 model fits:
+- **Changepoint alignment.** A model-free change score (z-scored frame-to-frame speed of the smoothed, egocentric
+  keypoints) is averaged around state onsets.
+  - Keypoint-MoSeq onsets sit on change-score peaks; B-SOiD, VAME and MotionMapper onsets don't.
+  - Median state duration is 33–100 ms for those three methods vs about 400 ms for keypoint-MoSeq.
+- **Head IMU as the independent signal.** Setup: 5 mice, 52 sessions, 50 h; tethered BNO055 at 100 Hz; synced to
+  video by IR LED codes.
+  - Jerk (rate of change of acceleration smoothed with a 50 ms Gaussian) and angular speed peak at keypoint-MoSeq
+    onsets, and they change asymmetrically: different before vs after the onset.
+  - Around the other methods' onsets these signals rise and fall symmetrically or don't change.
+  - IMU signals were centred per session "to control for implant geometry and chip calibration".
+- **Rears**, defined from depth height: keypoint-MoSeq has about 2 transitions per rear (in and out); B-SOiD has 5–10.
+- **Content.** All four methods decode coarse kinematics (height, speed, turning) about equally well from the state
+  sequence (spline + ridge regression, 5-fold CV). The methods differ in their boundaries, not their content.
+- **Dopamine** (dLight in DLS; data from Markowitz 2023): dopamine rises at keypoint-MoSeq onsets. For the other
+  methods, dopamine aligned to state onsets looks like dopamine aligned to random times within the state.
+- **Human labels.** Two labelled datasets, scored by NMI, homogeneity, ARI and purity; keypoint-MoSeq scores higher,
+  but the advantage is "modest overall".
+  - The DeepEthogram open-field set (Bohnslav 2021): 20 videos labelled locomote / rear / face groom / body groom,
+    **video only**.
+  - The CalMS21 social set.
+- **Caveat on the statistics:** P values are Mann–Whitney tests over model fits of the same recordings. They measure
+  how much the method varies, not variation between animals.
+
+**Limits the authors state:** one timescale only (no nested levels); the output is probabilistic, not one fixed
+description; rare behaviours may be missed.
+
+### 6.2 DISSeCT (Fayat et al. 2025, PLoS Biol 23:e3003431)
+
+The authors call it the first unsupervised rodent behaviour-mapping pipeline that uses inertial data alone. They list
+our pipeline's origin, IMU + video features with affinity propagation (Klaus 2017; Alcacer et al., Costa lab,
+dyskinesia), as one of only two earlier unsupervised IMU approaches.
+
+**Method.**
+- Data:
+  - Rats: 4 animals, wired MPU-9250 at 300 Hz (±2 g, ±1000 °/s), 8 h 38 min, with 5-camera 3D pose for validation.
+  - Mice: 16 CD-1 (8 male, 8 female), wireless WEAR v2.1 board from the Champalimaud hardware platform (MPU-9250,
+    200 Hz, ±2 g, ±1000 °/s).
+- Pre-processing:
+  - Accelerometer and gyro offsets are calibrated for each board (50 static positions on a robot arm).
+  - Head tilt (gravity) comes from an extended-Kalman-filter attitude estimate that combines accelerometer and gyro.
+    This is their earlier, validated method (Fayat 2021), not a high-pass split.
+  - Movement acceleration = measured acceleration minus the gravity estimate.
+- Stage 1, segmentation:
+  - Kernel change-point detection (Gaussian RBF kernel, PELT, linear time) on z-scored gravity and angular velocity.
+    It detects changes in the whole distribution, not only the mean or variance.
+  - The penalty is set by hand for a median segment of about 350–377 ms (MoSeq's timescale): λ = 14 for rats, 9 for
+    mice.
+  - Rats: 44,322 segments (median 377 ms, mean 701 ms) in about 5 min on a CPU.
+- Stage 2, clustering:
+  - 240 features per segment: signal statistics, tilt and azimuth changes, wavelet power of angular velocity and
+    movement acceleration.
+  - Then z-score → PCA (30 PCs, chosen by cross-validation) → outlier removal.
+  - Outliers: robust z > 35, i.e. long immobility, vigorous movements and wet-dog shakes; 1.7% of segments.
+  - Then a GMM with covariance type and K (5–100) chosen by BIC, 10 initialisations each: 48 clusters in rats, 33 in
+    sham mice.
+  - Three high-variance "sparse" components absorb rare vigorous movements.
+- Fixed windows vs change points. The comparison used 700 ms fixed windows with the same downstream steps.
+  - With immobility included, fixed windows had the higher GMM log-likelihood: immobility splits into many windows that
+    are easy to model.
+  - After removing immobility, change-point segments fit better.
+  - My caveat: likelihoods over different segmentations are not strictly comparable.
+- A post hoc categorical HMM on the cluster sequence (hmmlearn, BIC → 16 states) does two things:
+  - merges left/right mirror-image clusters;
+  - splits clusters by context, e.g. rearing vs head-up with front paws down.
+
+**Validation.**
+- **Blind video labels.** An observer labels video snippets (≥ 7 frames) from two samples: the 100 segments with the
+  highest posterior per cluster, and a random 10% of segments. Purity is the share of the most common label.
+  - Top-100 sample: every non-sparse cluster ≥ 0.5, and two-thirds > 0.8.
+  - Random sample: lower purity (more ambiguity near cluster boundaries).
+- **Against keypoint-MoSeq on the same rats** (κ tuned to a 367 ms median, best of 6 fits by EML): ARI 0.19.
+  - DISSeCT resolves head-centred behaviours more finely: orienting, grooming components, scratching, wet-dog shakes.
+  - Keypoint-MoSeq resolves locomotion more finely, using trajectory information.
+- **Cost:** DISSeCT on a CPU ran about 5× faster than keypoint-MoSeq on a GPU. By their estimate, keypoint-MoSeq at IMU
+  sampling rates would cost ≥ 50× more.
+
+**Disease model: unilateral 6-OHDA in the medial forebrain bundle; 12 PD mice, 4 sham.**
+- Schedule: weekly 30-min sessions in weeks 2–4. Daily L-DOPA from week 5; sessions in weeks 5–6 ran from 10 min before
+  to 60 min after injection.
+- A GMM fitted to **sham mice only** labels every mouse.
+- **Score under sham model (SUSM):** a mouse's mean segment log-likelihood under the sham GMM. Each sham mouse is scored
+  by a model trained on the other shams (leave-one-out).
+  - Before L-DOPA, SUSM is only slightly lower in PD mice. During dyskinesia it is much lower.
+  - It correlates with rotations (r = −0.89), and SUSM before L-DOPA predicts later dyskinetic rotations (r = −0.71).
+- **Cluster usage:**
+  - PD mice overuse an immobility cluster and a slow olfactory-exploration cluster with turns toward the lesion side.
+  - Under L-DOPA, five clusters of turns away from the lesion side take over.
+  - Within an upward-pitch cluster, PD segments shift along head roll: a subtle change inside a single cluster.
+- **Model-free IMU metrics used alongside:** immobility (smoothed gyro norm < 20 °/s), turns per minute, a ~10 Hz
+  sniffing score.
+- **Generalisation (authors' view):**
+  - The GMM depends on IMU placement and orientation, so "consistent sensor placement is therefore critical" across
+    animals.
+  - Behaviour in new conditions can be forced onto an old model's clusters; check with cross-likelihood and retrain if
+    needed.
+- Code (Zenodo) and the rat IMU + 3D pose data (EBRAINS, doi 10.25493/8ATR-V87) are public.
+
+### 6.3 Leos-Barajas et al. 2017 (Methods Ecol Evol 8:161)
+
+A review of HMMs for animal accelerometer data, with two unsupervised examples:
+- Eagle: a 2-state HMM on minimum specific acceleration, with wind driving the transition probabilities.
+- Shark: a 2-state HMM on 1 s ODBA with nonparametric emissions, with time of day and tide driving the transitions.
+
+Points that apply to us:
+- **Serial dependence.** Classifying windows as if they were independent and then running statistics on the labels
+  overstates how much information the labels carry, and can give spurious results.
+- **Interpretation.** Unsupervised states "may not map to specific behaviours", and what they mean depends on the metrics
+  fed in. Posture from static acceleration is the most directly interpretable metric.
+- **Number of states:**
+  - Information criteria "tend to favour models with more states than would be expected based on biological
+    intuition".
+  - Extra states often absorb structure the model leaves out: individual differences, covariates, within-day variation,
+    outliers, violations of the Markov assumption.
+  - Advice: don't follow AIC/BIC blindly; compare the plausible models and see what the extra states capture.
+- **Multistage analyses** (decode states, then regress them on covariates) carry two problems:
+  - uncertainty in the states isn't propagated;
+  - decoded states are serially correlated.
+  - They prefer joint models: covariates on the transition probabilities (multinomial logit) and random effects for
+    individuals.
+- **Practice and extensions:**
+  - Check models with pseudo-residuals, and start the likelihood maximisation from several points.
+  - Hidden semi-Markov models allow non-geometric dwell times (e.g. long rests).
+  - Hierarchical HMMs model composite behaviours.
+
+### 6.4 What this means for us
+
+Nothing here argues for changing the pre-registered MitoPark analysis. What the three papers add (none of it run):
+
+1. **Test whether our state boundaries are behavioural transitions, not just whether states persist.** Bout ratio only
+   measures persistence; none of our metrics tests the boundaries themselves. Keypoint-MoSeq's main validation is an
+   independent change signal averaged around state onsets, plus an asymmetry score. Our version:
+   - Average two signals around HMM state onsets, compared with random times within the same states and with sampled
+     AP:
+     - **Video centroid speed and heading change:** an independent sensor, and the cleaned track already exists.
+     - **200 Hz gyro norm and jerk:** same sensor, but the histogram features can't see order within a window.
+   - Our transitions sit on the 300 ms window grid, so expect smearing of up to ±150 ms.
+   - The check is genotype-blind and cheap.
+2. **Seed dependence is expected, and the published answers are consensus or ensemble.** Keypoint-MoSeq ranks runs by
+   a consensus-like score (EML) or analyses the whole ensemble; DISSeCT kept the best of 6 keypoint-MoSeq fits by EML.
+   For design B this is precedent for two options:
+   - (a) average the readout over seeds and eligible models;
+   - (b) choose one model by a consensus criterion stated in advance (e.g. highest mean ARI to the other seeds), instead
+     of the current "most stable states".
+   - Leos-Barajas's point about propagating state uncertainty favours (a). Either has to be fixed before unblinding.
+3. **Every method sets its timescale by hand.**
+   - Keypoint-MoSeq tunes κ to 400 ms; DISSeCT tunes a change-point penalty to about 350–377 ms; ours comes from the
+     fixed 300 ms window.
+   - Our κ = 100 adds about 100 pseudo-counts to each diagonal entry of the transition prior (MAP EM, `HMMWindows`).
+     That is small next to the transition counts at our data sizes (my inference), consistent with κ 0 vs 100 giving
+     the same bout ratio (1.73 vs 1.74; BENCHMARKS). So at κ = 100 our timescale comes from the window size and the
+     data.
+   - This isn't a problem for the protocol, but descriptions shouldn't suggest that κ sets our timescale.
+4. **Likelihood as a deviation score and a QC score.**
+   - DISSeCT's score under a control-only model (mean log-likelihood, leave-one-animal-out for controls) is one global
+     readout of "how unlike healthy behaviour". For MitoPark it needs genotype, so it could only be an exploratory
+     amendment after unblinding.
+   - The genotype-blind version: each session's mean per-window log-likelihood under the vocabulary model. This is the
+     novelty flag in HANDOFF item 6 (and the student's rejection option), and it might flag board-off sessions
+     automatically.
+   - Test: do 021626_2_mitop week 8 and 042425_2lc week 14 score as outliers?
+   - Caveat: DISSeCT's PD signal before L-DOPA was small, and its strongest signal (rotation) comes from a unilateral
+     lesion. MitoPark loss is bilateral and progressive.
+5. **Mounting and tilt.**
+   - DISSeCT calibrates each board's offsets and estimates tilt with an attitude filter that uses accelerometer and
+     gyro.
+   - Our 0.5 Hz high-pass split can't separate tilt changes faster than about 0.5 Hz from movement: fast head rotations
+     (e.g. rear onsets) partly appear as body acceleration, and the pitch estimate lags. This is a standard filter
+     property, not measured on our data, and our vertical readout rests on that pitch.
+   - DISSeCT also stresses that cluster models depend on sensor placement. That agrees with our mounting rule
+     (per-animal alignment, never per-session z-scoring). Keypoint-MoSeq centred IMU signals per session only for
+     validation; doing that to our features would remove real posture changes.
+   - A candidate for a future feature iteration, not for the pre-registered run.
+6. **Video review design.** Take DISSeCT's protocol: two samples per state (most probable windows and a random sample),
+   blind labels, purity per state, and expect lower purity on the random sample. Show bouts with context, since one
+   300 ms window is only 9 video frames.
+7. **Number of states.** DISSeCT's BIC choice and Leos-Barajas's warning against information criteria both support
+   choosing by stability rather than likelihood. Leos-Barajas's explanation (extra states absorb differences between
+   individuals) suggests a genotype-blind check of the MitoPark vocabulary: states whose windows come mostly from one
+   animal, i.e. mounting or individual states.
+8. **Agreement across sensors is low even for good methods.** DISSeCT vs keypoint-MoSeq on the same rats: ARI 0.19. If
+   our IMU states are ever compared with video-based labels, compare transition timing or behaviour categories, not
+   partition ARI.
+9. **Labelled data.**
+   - Keypoint-MoSeq's labelled open-field benchmark is video only (DeepEthogram).
+   - The only public rodent IMU + video set among these papers is DISSeCT's rats. It differs from ours (wired, 300 Hz,
+     ±2 g, different mounting), so our fixed bin edges won't transfer directly.
+   - Not checked: whether their snippet labels are public.
+10. **AR-HMM on raw IMU (SPEC candidate 3).** Keypoint-MoSeq's AR-HMM stage is the template. Given DISSeCT's ≥ 50× cost
+    estimate at IMU rates and our ~890 h, cost is the first question. DISSeCT's change points + per-segment features +
+    mixture is the cheaper IMU-native alternative.
+11. **Leads, not read:**
+    - Alcacer et al. (Costa lab): Klaus-style IMU + video AP clustering of L-DOPA dyskinesia, cited by DISSeCT.
+    - Mimica et al.: rat pose mapping that uses IMU head orientation.
+
 ## Sources
 
 - Klaus et al. 2017 — https://ctn.zuckermaninstitute.columbia.edu/sites/default/files/content/Publications/2017/Klaus%2C%20The%20Spatiotemporal%20Organization%20of%20the%20Striatum%20Encodes%20Action%20Space.pdf
@@ -165,7 +392,11 @@ instead of the whole partition, so a small reproducible cluster survives among u
 - Wiltschko et al. 2020 — https://pmc.ncbi.nlm.nih.gov/articles/PMC7606807
 - B-SOiD (Hsu & Yttri 2021) — https://pmc.ncbi.nlm.nih.gov/articles/PMC8408193/
 - VAME (Luxem 2022) — https://www.biorxiv.org/content/10.1101/2020.05.14.095430v2.full ; https://edspace.american.edu/openbehavior/project/vame/
-- Leos-Barajas et al. 2017 — https://arxiv.org/pdf/1602.06466
+- Leos-Barajas et al. 2017, Methods Ecol Evol 8:161 (doi 10.1111/2041-210X.12657) — https://arxiv.org/pdf/1602.06466
+- Fayat et al. 2025, DISSeCT, PLoS Biol 23:e3003431 — https://doi.org/10.1371/journal.pbio.3003431 ; code
+  https://zenodo.org/records/17077913 ; data https://doi.org/10.25493/8ATR-V87
+- Alcacer et al. (Costa lab), dyskinesia clustering — cited as ref. 91 in DISSeCT; not read
+- Bohnslav et al. 2021, DeepEthogram, eLife 10:e63377 (keypoint-MoSeq's labelled open-field benchmark) — https://doi.org/10.7554/eLife.63377
 - Gellhaar et al. 2015, Genes Brain Behav (chronic L-DOPA in MitoPark mice; motor-decline timeline) — https://pmc.ncbi.nlm.nih.gov/articles/PMC4405092
 - Why new methods (BMC Biology 2019) — https://link.springer.com/doi/10.1186/s12915-019-0663-3
 - Wiltschko et al. 2015, Neuron 88:1121 — https://pmc.ncbi.nlm.nih.gov/articles/PMC4708087
