@@ -29,6 +29,23 @@ from fine_clusters import jaccard_match, window_kinematics  # noqa: E402
 KEEP_J = 0.6
 
 
+def normalised_affinity(r: np.ndarray) -> np.ndarray:
+    """W_ij / sqrt(W_ii W_jj) with W = rᵀr over emission-only responsibilities r (windows × states).
+
+    The ratio doesn't change when a column of r is rescaled, so each column is divided by its maximum first. Without
+    that, a state whose responsibilities are all tiny underflows to W_ii = 0 and gets an infinite affinity to every
+    state, and argmax merges everything into it (SPEC MitoPark amendment 2: an HMM state nothing transitions into has
+    stationary probability 0, so its prior in r is ~1e-300)."""
+    top = r.max(0)
+    if (top == 0).any():
+        raise ValueError(f"states {(np.flatnonzero(top == 0) + 1).tolist()} have zero responsibility for every "
+                         "window: affinity undefined")
+    q = r / top
+    W = q.T @ q
+    d = np.sqrt(np.diag(W))  # >= 1: every column of q reaches 1
+    return W / np.outer(d, d)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
@@ -47,11 +64,8 @@ def main() -> None:
     model = max((b for b in n_keep if b.startswith(f"n_states{k_v}_")), key=lambda b: (n_keep[b], b))
     m = pickle.loads((a.dir / f"{model}_A.pkl").read_bytes())
     lab = pickle.loads((a.dir / f"{model}_A_levels.pkl").read_bytes())["labels"]
-    r = m.responsibilities(ds)
-    W = r.T @ r
-    d = np.sqrt(np.diag(W))
-    A = W / np.outer(d, d)
-    K = W.shape[0]
+    A = normalised_affinity(m.responsibilities(ds))
+    K = A.shape[0]
     j = jac[model].reindex(range(1, K + 1)).fillna(0.0).to_numpy()  # states never used in A get J = 0
     kept = np.flatnonzero(j >= KEEP_J)
     target = np.where(j >= KEEP_J, np.arange(K), kept[np.argmax(A[:, kept], axis=1)])

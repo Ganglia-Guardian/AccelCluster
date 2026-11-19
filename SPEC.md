@@ -237,3 +237,16 @@ fit is the best of 2 valid restarts; EM also stops at the first NaN log-likeliho
 Fits without a failed restart use exactly the seeds they used before, so only the 5 missing fits are rerun. The
 replaced restarts are recorded per fit (`failed_restarts`, `failed_restart_seeds`). Same failure as mini5 K64 seed 0
 (BENCHMARKS, log vs scaling), which this rule now fits (seed 0 empties, seed 1 converges).
+
+**Amendment 2 (2026-11-18, after labelling, before any statistics; the genotype key was withheld so the automatic
+statistics step stopped without output).** Implementation fix, rule D unchanged. `vocabulary.py` computed the merge
+affinity W_ij / √(W_ii W_jj) as written, and W_ii underflowed to 0 for one kept state per design (A K96 s2 state 6,
+B K80 s1 state 29): a state that nothing transitions into (self 1.0, inflow 0) has stationary probability 0, so its
+emission-only responsibility carries a prior of ~1e-300 and its squares vanish. Its affinity column became inf/NaN
+and `argmax` merged every unkept state into it (A 54 of 54, B 36 of 36: one vocabulary state with 60% / 52% of
+windows, 5 / 3 vertical states covering 0.7% / 0.4%). Fix: the ratio is unchanged by rescaling a column of r, so
+each column is divided by its maximum before forming W (`normalised_affinity`; a state with zero responsibility
+everywhere raises instead of merging silently). On the same fits this gives a largest state of 10% / 13% and 7 / 6
+vertical states covering 4.3% / 2.9%. Both never-entered states label exactly one session's fitting stretch
+(042425_2lc week 14 open arena, J = 1.0 because both half-models carve it out): see the QC finding in LABNOTES
+"MitoPark: IMU off the animal".

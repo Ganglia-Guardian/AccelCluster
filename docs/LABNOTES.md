@@ -602,3 +602,26 @@ affected (the 021626 trio's last sessions on 9 July too); battery is not the cau
 battery). So cohort 2's late-week loss is an equipment/link change around 1 June and 9 July 2026, not an animal or
 genotype effect; sessions with > 10% loss are dropped (SPEC "MitoPark longitudinal protocol", rule 1). Lab write-up:
 work folder `reports/mitopark-qc-2026-11-18/README.md`.
+
+## MitoPark: IMU off the animal (2026-11-18, genotype-blind; exclusion rule proposed, not yet adopted)
+
+Found through the vocabulary bug (SPEC MitoPark amendment 2): in both designs one HMM state is entered only at the
+start of one fitting stretch and never left, and labels exactly that stretch (1,001 windows). That session,
+042425_2lc week 14 open arena (4 Aug 2025), has a still IMU for its whole length (dynamic RMS 0.001 g, gyro-y SD
+0.03 °/s; 1st percentile over parts 0.017 g and 2.8 °/s) with gravity in a direction the head-mounted board doesn't
+take (pitch −0.03; median 0.88, 1st percentile of session medians 0.36), while the video shows a moving mouse
+(median centroid speed 20.5, all-window median 16.4). The board was not on the animal.
+
+Scan of all 433 included sessions, minutes 0–30, window "still" = gyro-y SD < 1 °/s and dynamic RMS < 0.01 g:
+- still with pitch < 0: 99th percentile 0.2% of windows. 042425_2lc wk14 open 100%; 021626_2_mitop wk8 3D high
+  (recording `3d_arena_high_030926wk8`, the only one without the mouse prefix) 55%, still in ~half of every 5-min bin
+  from minute 10 to 85; 021626_3_mitop wk16 3D high 8.4% (minutes 15–25, video moving); next 1.5%.
+- still while the video speed is above the all-window median: 99th percentile 0.9%; the same three at 57% / 44% /
+  10.5%, then 030926_f4 wk13 5.8% (pitch normal).
+- No included recording has parts that overlap in time.
+- Still windows with normal pitch and low video speed (e.g. 030926_f9 wk17, 25% still, speed 4.6) look like rest.
+
+Proposed rule 1 addition (not adopted; needs approval): exclude a session when > 5% of its minutes 0–30 windows are
+still with pitch < 0 (the gap is 1.5% → 8.4%), which drops those three sessions (one in the open arena, two in the
+3D arena of the primary test), then refit both vocabularies without them, since the fitting sets contain their
+stretches. Labels and readouts of the as-run vocabulary are in `ac-out/mitopark/analysis-A|B`; no statistics exist.
