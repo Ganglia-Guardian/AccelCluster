@@ -674,3 +674,38 @@ between-animal SDs:
 - No statistics exist and the key is held, so an amendment is still blind. Options (the user's call): average the
   readout over the seeds at K_v; a model-free readout (share of windows whose own dynamic acceleration is > 1/3
   vertical); or keep it and report the seed sensitivity.
+
+## Literature-derived state checks (2026-11-19, genotype-blind; `scripts/state_checks.py`, `ac-out/state-checks/`)
+
+From LITERATURE.md §6.4 (items 1, 4, 7). Included sessions, minutes 0–30, 13 animals; no genotype read.
+
+**Boundaries (keypoint-MoSeq's changepoint check, video centroid as the independent signal; 2.54M window boundaries).**
+- Model states change at 140–144 per minute, i.e. at ~70% of window boundaries (median run 1 window = 0.3 s). The same
+  model's emission-only argmax changes at 144–150 per minute: the transition model removes only ~3% of the changes.
+- The change in centroid velocity is larger at state transitions than at boundaries inside a state, but only slightly:
+  mean percentile 0.56 (null 0.5; every animal 0.54–0.60) for model states, vocabulary and emission-only alike;
+  kinematic level (median run 4 windows) 0.59–0.60. An IMU-only baseline (largest feature jumps, same count) scores
+  0.58 vs 0.62 for model states (session-stratified).
+- Frame-level profile: transitions sit in movement-rich stretches (change score z +0.12 at ±1.5 s, within-state ~0),
+  with a peak at the boundary of only +0.04 SD for model states and +0.08–0.10 SD for the kinematic level, 33–67 ms
+  after the boundary.
+- So most fine-state changes are window-to-window flicker, not body-movement transitions. Centroid sees whole-body
+  translation only: head-only transitions are invisible, so this is a lower bound.
+
+**Likelihood QC flag (per window, log Σ π_k N(z|μ_k,Σ_k); share of windows below the fit windows' 1st percentile).**
+Reference = pooled model refitted without the 3 flagged sessions (mitopark-imuoff B):
+- 042425_2lc wk14: 100% of windows, every minute. 021626_2_mitop wk8: ~1% until minute 10, then 0.55–1.00 from
+  minute 11 (the video's board-in-pit time). 021626_3_mitop wk16 (video: board on): ≤ 0.06 per minute, not flagged.
+  The cohort-1-only model (design A) flags wk16 minutes 17–25: use a pooled reference.
+- The session mean log-likelihood is not usable: under this model wk8's mean is *higher* than typical (flat-still
+  windows get extreme densities). The share below threshold is.
+- Three sessions not caught by the IMU-off scan (no still or flat runs) score 0.14–0.19 (next highest 0.07):
+  042025_2mp wk20 3D (minutes 17–21, 30–37 at 0.4–0.97), 042025_2mp wk21 open (minutes 15–27), 030926_f9 wk17 3D
+  (minutes 13–21, 30–32, PCA residual raised). Cause unknown; needs a video look. The flag cannot tell artefact from
+  genuinely unusual behaviour, so it points to sessions for review and must not be an exclusion rule by itself.
+
+**Animal concentration and dwell.** 4–7 of 42–50 vocabulary states have > 50% of their (count-normalised) usage in one
+animal; all are small (0.04–0.7% of windows). Mostly 030926_f10 (states present from week 6–7 in 4–13 weeks: animal-
+specific) and 042025_2mp (design A vocab 12: only from week 19, 3 weeks, mean run 5.6 s, matching the wk20/21 flags).
+Dwell times: P(run = 1 window) 1.03–1.09× geometric, CV 1.14–1.36× geometric: heavier tails, no strong case for a
+semi-Markov model.
