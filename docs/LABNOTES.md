@@ -722,3 +722,10 @@ recording `030926_m1_3d_arena_h_072926_wk25_saline` sits in 030926_f6's folder (
 not used yet). (2) `evaluate()` reports `boundaries` (`metrics.boundary_alignment`, video centroid velocity change at
 label changes; `pct_state` in the bench summary line as `bnd=`). (3) `scripts/vocabulary.py` writes per-state
 `concentration`/`top_animal` and `n_concentrated` for multi-animal data (reported only).
+
+**Video check of the three new flags (2026-11-19; `reports/qc-flags-2026-11-19/`).** 042025_2mp wk20 and wk21 and
+030926_f9 wk17: in every flagged stretch the mouse lies still and curled up (arena corner or terrain pit), head tucked,
+board on the head. The IMU is not still (dynamic acceleration 0.01–0.04 g) and gravity stays in the head-mounted
+range, but shifts from the board's x axis toward z/y (ĝ_x −0.08 to −0.34 vs −0.5 to −0.8 otherwise). Real behaviour
+(long rests in an unusual head posture), not a sensor fault: these sessions stay in. The flag picks up atypical
+behaviour as well as artefacts; the IMU-off scan's flat-still test tells them apart.
