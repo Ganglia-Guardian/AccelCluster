@@ -729,3 +729,28 @@ board on the head. The IMU is not still (dynamic acceleration 0.01–0.04 g) and
 range, but shifts from the board's x axis toward z/y (ĝ_x −0.08 to −0.34 vs −0.5 to −0.8 otherwise). Real behaviour
 (long rests in an unusual head posture), not a sensor fault: these sessions stay in. The flag picks up atypical
 behaviour as well as artefacts; the IMU-off scan's flat-still test tells them apart.
+
+## κ (stickiness) sweep on dev30 (2026-11-20; `ac-out/kappa-dev30/`, run.sh → summary.txt, results.csv)
+
+Keypoint-MoSeq tunes its stickiness to a target bout length (LITERATURE.md §6). Here: HMM K24 and K64, κ 1e2–1e5
+(Dirichlet diagonal), 3 seeds, n_init 4, split halves (300 s blocks) on wildtype dev30 (021125_20, 41,762 windows;
+inputs linked from vega's copy); `evaluate()` on each half-model's labels. Mean over seeds:
+
+| K | κ | split-half ARI | mean bout (s) | transitions/min | boundary pct_state | pct_session | η² speed | session acc |
+|---|---|---|---|---|---|---|---|---|
+| 24 | 1e2 | 0.58 ± 0.04 | 0.58 | 104 | 0.562 | 0.577 | 0.135 | 0.45 |
+| 24 | 1e3 | 0.55 ± 0.03 | 0.62 | 96 | 0.563 | 0.576 | 0.129 | 0.45 |
+| 24 | 1e4 | 0.56 ± 0.07 | 0.70 | 86 | 0.559 | 0.571 | 0.116 | 0.42 |
+| 24 | 1e5 | 0.58 ± 0.05 | 0.81 | 74 | 0.558 | 0.571 | 0.124 | 0.43 |
+| 64 | 1e2 | 0.50 ± 0.01 | 0.44 | 136 | 0.549 | 0.597 | 0.152 | 0.47 |
+| 64 | 1e3 | 0.49 ± 0.02 | 0.47 | 127 | 0.549 | 0.586 | 0.158 | 0.49 |
+| 64 | 1e4 | 0.50 ± 0.01 | 0.52 | 114 | 0.547 | 0.576 | 0.167 | 0.49 |
+| 64 | 1e5 | 0.45 ± 0.07 | 0.61 | 99 | 0.544 | 0.562 | 0.163 | 0.47 |
+
+Read: a 1000× stronger prior lengthens bouts by only ~40% (to < 1 s) and cuts transitions by ~30%. It doesn't make
+fits more reproducible, the extra transitions it removes are not the ones the video disagrees with (boundary
+alignment flat or slightly lower), and session information doesn't improve. The flicker comes from the emissions: with
+diagonal Gaussians in ~tens of whitened PCA dimensions, one 300 ms window's log-likelihood ratios between states dwarf
+any transition prior (log 1e-4 ≈ −9 nats). Stickiness is not the lever here; keep κ = 100 (no protocol change). If
+smoother states are wanted, the candidates are on the emission side (tempered emissions, fewer dimensions, longer
+or overlapping windows), not tested.
