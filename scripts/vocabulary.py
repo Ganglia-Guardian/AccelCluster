@@ -12,6 +12,11 @@ W = Σ_t r_t r_tᵀ over emission-only responsibilities. Writes ``vocabulary.jso
 Sensitivity checks only (not the pre-registered rule): ``--k-v`` fixes K_v (the seed is still chosen by the rule),
 ``--model`` fixes the model, and ``--write-to`` puts both outputs in another directory so the run's own vocabulary
 stays untouched.
+
+With several animals (a directory of per-animal outputs), each state's record also gets ``concentration`` (the top
+animal's usage share over the sum of all animals' shares, usage normalised by each animal's window count; 1/n = even)
+and ``top_animal``. A state used mostly by one animal is not shared behaviour (LITERATURE.md §6.4 item 7); reported
+only, the rule above doesn't use it.
 """
 
 from __future__ import annotations
@@ -48,6 +53,15 @@ def normalised_affinity(r: np.ndarray) -> np.ndarray:
     W = q.T @ q
     d = np.sqrt(np.diag(W))  # >= 1: every column of q reaches 1
     return W / np.outer(d, d)
+
+
+def animal_concentration(labels: np.ndarray, mouse: np.ndarray) -> pd.DataFrame:
+    """Per label (> 0): ``concentration`` = max over animals of the animal's usage share / sum of the shares, and
+    ``top_animal``. Shares are normalised by each animal's labelled window count, so big animals don't dominate."""
+    ok = labels > 0
+    cnt = pd.crosstab(labels[ok], mouse[ok])
+    usage = cnt / cnt.sum(axis=0)
+    return pd.DataFrame({"concentration": usage.max(axis=1) / usage.sum(axis=1), "top_animal": usage.idxmax(axis=1)})
 
 
 def main() -> None:
@@ -97,11 +111,17 @@ def main() -> None:
     prof["jaccard"] = [float(j[kept[v - 1]]) for v in prof.index]
     prof["merged_states"] = [int((target == kept[v - 1]).sum()) for v in prof.index]
     prof = prof.drop(columns=["av2", "ah2"]).round(3)
+    if "mouse" in ds.windows and ds.windows["mouse"].nunique() > 1:
+        conc = animal_concentration(vlab, ds.windows["mouse"].to_numpy())
+        prof["concentration"] = conc["concentration"].reindex(prof.index).round(3)
+        prof["top_animal"] = conc["top_animal"].reindex(prof.index)
     vert = prof[prof.vertical_share > 1 / 3]
     res = {"stable_states_per_K": by_k.round(2).to_dict(),
            "stable_states_per_model": dict(sorted(n_keep.items())), "K_v": k_v, "model": model, "V": len(kept),
            "state_to_vocab": lut[1:].tolist(),  # model state k (1..K) -> vocabulary state; labels other data
-           "n_vertical": len(vert), "vertical_usage": round(float(vert.usage.sum()), 4),
+           "n_vertical": len(vert),
+           "n_concentrated": int((prof["concentration"] > 0.5).sum()) if "concentration" in prof else None,
+           "vertical_usage": round(float(vert.usage.sum()), 4),
            "states": prof.reset_index().to_dict("records")}
     (dst / "vocabulary.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps({k: v for k, v in res.items() if k != "states"}, indent=1, default=float))

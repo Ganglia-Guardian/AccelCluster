@@ -44,6 +44,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 from mitopark_sets import session_windows  # noqa: E402
 
+from accelcluster.metrics import midrank_pct  # noqa: E402
+
 FPS = 30.0
 MAX_TIS = 1800.0
 LAGS = np.arange(-45, 46)
@@ -63,27 +65,6 @@ def animal_dirs(cohorts: list[str]) -> dict[str, Path]:
             if (p / "windows.parquet").exists():
                 out[p.name] = p
     return out
-
-
-def emission_scores(m, X: np.ndarray, chunk: int = 50_000) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(argmax state 1..K, log Σ_k π_k N(z|μ_k,Σ_k), mean squared PCA residual) per row of features X."""
-    h = m.hmm
-    mu, var = h.means_, np.diagonal(h.covars_, axis1=1, axis2=2)
-    evals, evecs = np.linalg.eig(h.transmat_.T)
-    pi = np.abs(np.real(evecs[:, np.argmax(np.real(evals))]))
-    log_prior = np.log(pi / pi.sum() + 1e-300) - 0.5 * np.log(2 * np.pi * var).sum(1)
-    arg = np.empty(len(X), dtype=np.int64)
-    ll = np.empty(len(X))
-    res = np.empty(len(X))
-    for i in range(0, len(X), chunk):
-        xs = m.scaler.transform(X[i:i + chunk])
-        z = m.pca.transform(xs)
-        res[i:i + chunk] = ((xs - m.pca.inverse_transform(z)) ** 2).mean(1)
-        lk = log_prior - 0.5 * (((z[:, None, :] - mu[None]) ** 2) / var[None]).sum(-1)
-        top = lk.max(1)
-        arg[i:i + chunk] = lk.argmax(1) + 1
-        ll[i:i + chunk] = top + np.log(np.exp(lk - top[:, None]).sum(1))
-    return arg, ll, res
 
 
 # ---------------------------------------------------------------- boundaries
@@ -108,7 +89,7 @@ def boundaries_animal(mdir: str, labels: str, recordings: list[str]) -> dict:
         voc = json.loads((Path(labels).parent.parent / "vocabulary_used.json").read_text())
         m = pickle.loads(Path(voc["model_path"]).read_bytes())
         X = m._features(ds)[sel]
-        emis = emission_scores(m, X)[0]
+        emis = m.emission_scores(X)[0]
     lab = lab[sel].reset_index(drop=True)
     w = w[sel].reset_index(drop=True)
     lab["emis"] = emis
@@ -168,26 +149,6 @@ def boundaries_animal(mdir: str, labels: str, recordings: list[str]) -> dict:
     return {"mouse": Path(mdir).name, "table": tab, "trig": trig}
 
 
-def midrank_pct(dv: np.ndarray, key: np.ndarray, is_ref: np.ndarray, query: np.ndarray, qkey: np.ndarray,
-                min_n: int = 20) -> np.ndarray:
-    """Mid-rank percentile of each query value among the reference values (``is_ref``) with the same key."""
-    out = np.full(len(query), np.nan)
-    rk, rv = key[is_ref], dv[is_ref]
-    order = np.lexsort((rv, rk))
-    rk, rv = rk[order], rv[order]
-    ukeys, start, count = np.unique(rk, return_index=True, return_counts=True)
-    pos = np.searchsorted(ukeys, qkey)
-    found = (pos < len(ukeys)) & (ukeys[np.clip(pos, 0, len(ukeys) - 1)] == qkey)
-    for j in np.unique(pos[found]):
-        if count[j] < min_n:
-            continue
-        ref = rv[start[j]:start[j] + count[j]]
-        m = found & (pos == j)
-        q = query[m]
-        out[m] = (np.searchsorted(ref, q, "left") + np.searchsorted(ref, q, "right")) / (2 * len(ref))
-    return out
-
-
 def boundary_summary(tab: pd.DataFrame) -> pd.DataFrame:
     tab = tab[np.isfinite(tab["dv"])].reset_index(drop=True)
     sess = pd.factorize(tab["mouse"] + "|" + tab["recording"])[0].astype(np.int64)
@@ -201,7 +162,7 @@ def boundary_summary(tab: pd.DataFrame) -> pd.DataFrame:
         else:
             prev, nxt = tab[f"{s}_prev"].to_numpy(), tab[f"{s}_next"].to_numpy()
             chg = prev != nxt
-        p_sess = midrank_pct(dv, sess, ~chg, dv[chg], sess[chg])
+        p_sess = midrank_pct(dv[~chg], sess[~chg], dv[chg], sess[chg])
         row = {"segmentation": s, "transitions_per_min": chg.sum() / minutes,
                "median_run_windows": float(np.median(np.diff(np.r_[0, np.flatnonzero(chg) + 1, len(chg)])))}
         row["pct_session"] = float(np.nanmean(p_sess))
@@ -209,8 +170,8 @@ def boundary_summary(tab: pd.DataFrame) -> pd.DataFrame:
             big = int(max(prev.max(), nxt.max())) + 1
             within = ~chg
             k_ref = cam * big + prev  # within: prev == next
-            pa = midrank_pct(dv, k_ref, within, dv[chg], cam[chg] * big + prev[chg])
-            pb = midrank_pct(dv, k_ref, within, dv[chg], cam[chg] * big + nxt[chg])
+            pa = midrank_pct(dv[within], k_ref[within], dv[chg], cam[chg] * big + prev[chg])
+            pb = midrank_pct(dv[within], k_ref[within], dv[chg], cam[chg] * big + nxt[chg])
             p_state = 0.5 * (pa + pb)
             row["pct_state"] = float(np.nanmean(p_state))
             row["pct_state_coverage"] = float(np.isfinite(p_state).mean())
@@ -269,12 +230,12 @@ def novelty_animal(mdir: str, fit_dir: str | None, model_path: str, recordings: 
         tw = session_windows(Path(mdir))
         w = ds.windows
         sel = w["recording"].isin(recordings).to_numpy()
-        _, ll, res = emission_scores(m, m._features(ds)[sel])
+        _, ll, res = m.emission_scores(m._features(ds)[sel])
         fit_ll = np.array([])
         fit_keys: set = set()
         if fit_dir and (Path(fit_dir) / "windows.parquet").exists():
             fds = Dataset(Path(fit_dir))
-            fit_ll = emission_scores(m, m._features(fds))[1]
+            fit_ll = m.emission_scores(m._features(fds))[1]
             fw = fds.windows
             fit_keys = set(zip(fw["part_id"], fw["t_start"].round(4), strict=True))
     ws = w[sel]

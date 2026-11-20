@@ -54,3 +54,20 @@ def test_sensitivity_ci_brackets_estimate_and_paired_bootstrap():
     worse = dict(s, session_correct=[0] * len(s["session_correct"]))
     d = paired_bootstrap(s, worse)
     assert d["diff"] < 0 and d["ci95"][1] < 0
+
+
+def test_boundary_alignment_on_the_grid_sees_velocity_changes():
+    from accelcluster.evaluate import boundary_alignment
+
+    rng = np.random.default_rng(3)
+    n_steps = 3000
+    lab = np.repeat(rng.integers(1, 4, n_steps // 6), 6)
+    speed = np.array([0.0, 30.0, 0.0, 90.0])[lab]  # px/s, one velocity per state
+    vel = np.repeat(speed, 9) + rng.normal(0, 3, n_steps * 9)
+    xy = np.c_[np.cumsum(vel) / 30, np.zeros(n_steps * 9)]
+    part = SimpleNamespace(part_id="p", arena="a", frame_t=np.arange(n_steps * 9) / 30, centroid=xy)
+    ds = SimpleNamespace(parts=[part])
+    out = boundary_alignment(ds, {"p": lab})
+    assert out["pct_session"] > 0.8
+    shuffled = boundary_alignment(ds, {"p": rng.permutation(lab)})
+    assert abs(shuffled["pct_state"] - 0.5) < 0.1

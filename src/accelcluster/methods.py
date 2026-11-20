@@ -229,15 +229,20 @@ class HMMWindows(Method):
         states[order] = self.hmm.predict(Z[order], self._lengths(ds))
         return states + 1
 
-    def responsibilities(self, ds: Dataset, chunk: int = 20_000) -> np.ndarray:
-        """Emission-only state posteriors per window (no transitions): p(state | window) ∝ π_k N(z | μ_k, Σ_k),
-        with π the stationary distribution of the transition matrix. Rows aligned with ``ds.windows``."""
-        Z = self.pca.transform(self.scaler.transform(self._features(ds)))
+    def _emission_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(means, variances, log prior + Gaussian normaliser) per state; π = stationary distribution."""
         h = self.hmm
         mu, var = h.means_, np.diagonal(h.covars_, axis1=1, axis2=2)
         evals, evecs = np.linalg.eig(h.transmat_.T)
         pi = np.abs(np.real(evecs[:, np.argmax(np.real(evals))]))
         log_prior = np.log(pi / pi.sum() + 1e-300) - 0.5 * np.log(2 * np.pi * var).sum(1)
+        return mu, var, log_prior
+
+    def responsibilities(self, ds: Dataset, chunk: int = 20_000) -> np.ndarray:
+        """Emission-only state posteriors per window (no transitions): p(state | window) ∝ π_k N(z | μ_k, Σ_k),
+        with π the stationary distribution of the transition matrix. Rows aligned with ``ds.windows``."""
+        Z = self.pca.transform(self.scaler.transform(self._features(ds)))
+        mu, var, log_prior = self._emission_terms()
         out = np.empty((len(Z), len(mu)))
         for i in range(0, len(Z), chunk):
             z = Z[i:i + chunk]
@@ -246,6 +251,24 @@ class HMMWindows(Method):
             r = np.exp(ll)
             out[i:i + chunk] = r / r.sum(1, keepdims=True)
         return out
+
+    def emission_scores(self, X: np.ndarray, chunk: int = 50_000) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Per row of window features X (``_features``): emission-only argmax state (1..K, no transition model), the
+        log-likelihood log Σ_k π_k N(z | μ_k, Σ_k) in the whitened PCA space, and the mean squared residual of the
+        standardised features outside the PCA space. The log-likelihood drives the likelihood QC flag (``qc.py``)."""
+        mu, var, log_prior = self._emission_terms()
+        arg = np.empty(len(X), dtype=np.int64)
+        ll = np.empty(len(X))
+        res = np.empty(len(X))
+        for i in range(0, len(X), chunk):
+            xs = self.scaler.transform(X[i:i + chunk])
+            z = self.pca.transform(xs)
+            res[i:i + chunk] = ((xs - self.pca.inverse_transform(z)) ** 2).mean(1)
+            lk = log_prior - 0.5 * (((z[:, None, :] - mu[None]) ** 2) / var[None]).sum(-1)
+            top = lk.max(1)
+            arg[i:i + chunk] = lk.argmax(1) + 1
+            ll[i:i + chunk] = top + np.log(np.exp(lk - top[:, None]).sum(1))
+        return arg, ll, res
 
 
 METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, APKnn, HMMWindows)}

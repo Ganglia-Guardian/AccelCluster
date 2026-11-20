@@ -709,3 +709,16 @@ animal; all are small (0.04–0.7% of windows). Mostly 030926_f10 (states presen
 specific) and 042025_2mp (design A vocab 12: only from week 19, 3 weeks, mean run 5.6 s, matching the wk20/21 flags).
 Dwell times: P(run = 1 window) 1.03–1.09× geometric, CV 1.14–1.36× geometric: heavier tails, no strong case for a
 semi-Markov model.
+
+**Built into the pipeline (2026-11-19).** (1) `ac-qc-likelihood` (`qc.py`): the likelihood flag as a stage. Low
+window = below the reference model's fit 1st percentile; session flagged at a low share >= 0.10 (minutes 0-30, windows
+not in the fit) or >= 3 consecutive minutes with >= 50% low (a single such minute occurs in 12 of 581 normal sessions,
+so one minute is not enough). Run on all 581 MitoPark sessions with the pooled imuoff-B model
+(`ac-out/state-checks/qc-stage-imuoff-B/`): 18 flagged. The 5 included ones are exactly the script's (042425_2lc wk14,
+021626_2_mitop wk8 from minute 11, 042025_2mp wk20/wk21, 030926_f9 wk17). The other 13 were already excluded: 11 drug
+sessions, all post-injection (L-DOPA and saline: atypical behaviour, a reminder that the flag is not an exclusion rule);
+030926_m1 wk7 (81% coverage, flagged from minute 17); 021626_3_mitop large open field wk18 (`board_axes`). Noticed: the
+recording `030926_m1_3d_arena_h_072926_wk25_saline` sits in 030926_f6's folder (naming or filing slip; drug session,
+not used yet). (2) `evaluate()` reports `boundaries` (`metrics.boundary_alignment`, video centroid velocity change at
+label changes; `pct_state` in the bench summary line as `bnd=`). (3) `scripts/vocabulary.py` writes per-state
+`concentration`/`top_animal` and `n_concentrated` for multi-animal data (reported only).

@@ -28,6 +28,7 @@ ac-stability = "accelcluster.resolution:stability_main"
 ac-groups = "accelcluster.resolution:groups_main"
 ac-level-stability = "accelcluster.resolution:level_stability_main"
 ac-results = "accelcluster.results:main"
+ac-qc-likelihood = "accelcluster.qc:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]

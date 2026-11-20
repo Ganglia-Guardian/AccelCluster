@@ -14,6 +14,10 @@ chunks of ``chunk_s`` seconds; each chunk becomes a usage vector (share of time 
   Arena-level classification is *not* reported: with one mouse every arena is one or two sessions, so a
   classifier can learn session identity and any arena labelling is learnable (measured: permutation
   null p95 = 0.89 on synthetic data). With several animals, use leave-animal-out CV on arena/genotype.
+
+Boundaries (``boundary_alignment``): do label changes coincide with changes in whole-body movement seen on video?
+``pct_state`` = 0.5 means transitions are no different from boundaries inside a state (``metrics.boundary_alignment``).
+The centroid sees translation only, so head or posture changes in place are missed: a lower bound.
 """
 
 from __future__ import annotations
@@ -44,6 +48,51 @@ def _grid_speed(ds: Dataset, raw: bool = False) -> dict[str, np.ndarray]:
         idx = np.arange(n) * GRID_FRAMES
         nxt = np.minimum(idx + GRID_FRAMES, len(c) - 1)
         out[p.part_id] = np.hypot(*(c[nxt] - c[idx]).T) / (GRID_FRAMES / FPS)
+    return out
+
+
+def _grid_velocity(ds: Dataset, sigma: float = 2.0) -> dict[str, np.ndarray]:
+    """Mean video centroid velocity vector (px/s, [n, 2]) over each 0.3 s grid step, from the cleaned track smoothed
+    with a Gaussian (σ in frames); NaN where the position is unknown."""
+    from scipy.ndimage import gaussian_filter1d
+
+    out = {}
+    for p in ds.parts:
+        n = len(p.frame_t[::GRID_FRAMES])
+        c = p.centroid
+        if c is None or len(c) < 2:
+            out[p.part_id] = np.full((n, 2), np.nan)
+            continue
+        xs = gaussian_filter1d(c, sigma, axis=0, mode="nearest")  # NaN spreads over the kernel: unknown stays unknown
+        a = np.minimum(np.arange(n) * GRID_FRAMES, len(xs) - 1)
+        b = np.minimum(a + GRID_FRAMES - 1, len(xs) - 1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[p.part_id] = np.where((b > a)[:, None], (xs[b] - xs[a]) / ((b - a)[:, None] / FPS), np.nan)
+    return out
+
+
+def boundary_alignment(ds: Dataset, g: dict[str, np.ndarray]) -> dict:
+    """``metrics.boundary_alignment`` on the grid: signal = change of the video centroid velocity vector across each
+    boundary, sessions = parts, strata = arenas. Includes the transitions per minute and the median run (grid steps)."""
+    vel = _grid_velocity(ds)
+    cols: dict[str, list] = {k: [] for k in ("dv", "prev", "nxt", "session", "stratum")}
+    arenas = {a: i for i, a in enumerate(sorted({p.arena for p in ds.parts}))}
+    for i, p in enumerate(ds.parts):
+        lab, v = g[p.part_id], vel[p.part_id][:len(g[p.part_id])]
+        if len(lab) < 2 or len(v) < len(lab):
+            continue
+        cols["dv"].append(np.hypot(*(v[1:] - v[:-1]).T))
+        cols["prev"].append(lab[:-1])
+        cols["nxt"].append(lab[1:])
+        cols["session"].append(np.full(len(lab) - 1, i))
+        cols["stratum"].append(np.full(len(lab) - 1, arenas[p.arena]))
+    if not cols["dv"]:
+        return {"pct_session": float("nan"), "pct_state": float("nan"), "n_boundaries": 0}
+    c = {k: np.concatenate(x) for k, x in cols.items()}
+    out = metrics.boundary_alignment(c["dv"], c["prev"], c["nxt"], c["session"], c["stratum"])
+    both = (c["prev"] > 0) & (c["nxt"] > 0)
+    minutes = both.sum() * GRID_FRAMES / FPS / 60
+    out["transitions_per_min"] = float((c["prev"][both] != c["nxt"][both]).sum() / minutes)
     return out
 
 
@@ -162,6 +211,7 @@ def evaluate(ds: Dataset, frames: dict[str, np.ndarray], *, chunk_s: float = 30.
         "size": metrics.size_stats(lab[ok]),
         "temporal": metrics.temporal(lab[ok], strata[ok]),
         "centroid_speed": metrics.eta_squared(speed[ok], lab[ok]),
+        "boundaries": boundary_alignment(ds, g),
         "sensitivity": sensitivity(ds, g, K, chunk_s=chunk_s, seed=seed),
     }
 

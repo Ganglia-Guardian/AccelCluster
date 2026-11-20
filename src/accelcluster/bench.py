@@ -172,7 +172,8 @@ def summary_line(row: dict) -> str:
     lo, hi = sens.get("session_bal_acc_ci95", [nan, nan])
     return (f"{row['config']['tag']:22s} K={s['K']:4d} Keff={s['K_effective']:6.1f} fit={row['fit_seconds']:7.1f}s "
             f"rss={row['peak_rss_mb']:6.0f}MB bout={t['bout_ratio']:.2f} "
-            f"eta2={m['centroid_speed']['eta2']:.3f} js_ratio={sens.get('js_ratio', nan):.2f} "
+            f"eta2={m['centroid_speed']['eta2']:.3f} bnd={m.get('boundaries', {}).get('pct_state', nan):.3f} "
+            f"js_ratio={sens.get('js_ratio', nan):.2f} "
             f"sess_acc={sens.get('session_bal_acc', nan):.2f}"
             f"[{lo:.2f},{hi:.2f}]"
             f"(null95={sens.get('session_bal_acc_null_p95', nan):.2f}) "
