@@ -98,7 +98,7 @@ function y = butter_highpass_manual(x, fc, fs)
     % High-pass coefficients
     b0 = 1 * norm_factor;
     b1 = -1 * norm_factor;
-    a1 = (1 - K) * norm_factor;
+    a1 = -(1 - K) * norm_factor; % = a(2) of [b,a] = butter(1, fc/(fs/2), 'high'); pole at +(1-K)/(1+K)
 
     y = zeros(size(x));
     % Apply difference equation (like a direct form I)
