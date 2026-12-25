@@ -5,7 +5,7 @@
 
 A session is a recording (its parts merged). Columns: mouse, recording, week (from w8 / wk16 / week24 in the
 recording path), arena, tags (saline, ldopa, pre, post), parts, hours, motion samples, windows kept and dropped
-(IMU data loss, %), camera pulses, centroid track present, board lateral axis and tilt (from the NAS inventory, by Harp
+(IMU data loss, %, not counting windows dropped because the board was off the animal), minutes with the board off, camera pulses, centroid track present, board lateral axis and tilt (from the NAS inventory, by Harp
 file name), excluded parts at decode, and QC flags (proposed rules: > 10% windows dropped, no camera pulses, week or
 arena not resolved, lateral axis not y).
 """
@@ -20,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from accelcluster.dataset import ARENA_PATTERNS, arena_of
-from accelcluster.features import WIN
+from accelcluster.features import FS, WIN
 
 WEEK_RE = re.compile(r"(?:week|wk|w)[_ ]?(\d{1,2})(?![0-9])", re.I)
 TAGS = ("saline", "ldopa", "pre", "post")
@@ -54,6 +54,7 @@ def main(argv: list[str] | None = None) -> None:
         dec = json.loads((mdir / "decode.manifest.json").read_text())
         w = pd.read_parquet(mdir / "windows.parquet", columns=["part_id", "recording", "t_start", "t_end"])
         kept = w.groupby("part_id").size()
+        off = json.loads((mdir / "windows.manifest.json").read_text()).get("sensor_off_windows", {})
         span = w.groupby("part_id").agg(t0=("t_start", "min"), t1=("t_end", "max"))
         by_rec: dict[str, list[dict]] = {}
         for p in dec["parts"]:
@@ -62,7 +63,8 @@ def main(argv: list[str] | None = None) -> None:
         for rec, ps in by_rec.items():
             n_motion = sum(p.get("n_motion", 0) for p in ps)
             n_kept = int(sum(kept.get(p["part_id"], 0) for p in ps))
-            possible = max(n_motion // WIN, 1)
+            n_off = sum(off.get(p["part_id"], 0) for p in ps)
+            possible = n_motion // WIN - n_off
             hours = sum((span.loc[p["part_id"], "t1"] - span.loc[p["part_id"], "t0"]) / 3600
                         for p in ps if p["part_id"] in span.index)
             names = [Path(p["harp_bin"]).name for p in ps]
@@ -73,7 +75,8 @@ def main(argv: list[str] | None = None) -> None:
                    "tags": ";".join(t for t in TAGS if re.search(rf"(?<![a-z]){t}", low)),
                    "parts": len(ps), "hours": round(hours, 2), "motion_samples": n_motion, "windows_kept": n_kept,
                    # clean_motion inserts samples at counter gaps, so kept can exceed n_motion // WIN by a little
-                   "dropped_pct": round(max(0.0, 100 * (1 - n_kept / possible)), 2),
+                   "dropped_pct": round(max(0.0, 100 * (1 - n_kept / possible)), 2) if possible > 0 else 0.0,
+                   "sensor_off_min": round(n_off * WIN / FS / 60, 1),
                    "camera_pulses": sum(p.get("n_cam_pulses", 0) for p in ps),
                    "centroid": all(p.get("centroid") not in (None, "None") for p in ps),
                    "lateral_axis": ",".join(sorted({x for x, _ in axes if x})),

@@ -31,9 +31,10 @@ import numpy as np
 import pandas as pd
 
 from accelcluster.dataset import open_dataset
+from accelcluster.kinematics import window_kinematics
 
 sys.path.insert(0, str(Path(__file__).parent))
-from fine_clusters import jaccard_match, window_kinematics  # noqa: E402
+from fine_clusters import jaccard_match  # noqa: E402
 
 KEEP_J = 0.6
 

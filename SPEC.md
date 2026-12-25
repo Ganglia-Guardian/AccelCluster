@@ -49,8 +49,8 @@ acc xyz, gyro xyz, mag xyz, counter mod 128), 36/37 camera pulses, 35 DI/analog,
 |---|---|---|---|
 | 1 | `ac-discover` | find recordings/parts, order by ISO time in file names | `stitched.py` folder logic, `process_edge_cases` |
 | 2 | `ac-decode` | Harp `.bin` → Parquet per register | LabVIEW csv_converter |
-| 3 | `ac-preprocess` | data-loss QC, scaling (±4 g, ±1000 dps), 7-pt median, 1st-order 0.5 Hz Butterworth HP, 4 features | `AccCounter`, `processData`, `findFeaturesWireless3DArena` (+ other arena/connection variants) |
-| 4 | `ac-windows` | 60-sample windows → 30-bin histogram vectors (`hardHistNew` thresholds: 11/11/6/2 bins); windows never span parts | `runBuildMatrix` option 2 |
+| 3 | `ac-preprocess` | data quality per part: sample loss, periods with the board off the animal (`sensor_off.py`) | `AccCounter`; new |
+| 4 | `ac-windows` | drops lossy and board-off windows; scaling (±4 g, ±1000 dps), 7-pt median, 1st-order 0.5 Hz Butterworth HP, 4 features (`processData`, `findFeaturesWireless3DArena` + variants), computed in one pass so no 200 Hz intermediates are stored; 60-sample windows → 30-bin histogram vectors (`hardHistNew` thresholds: 11/11/6/2 bins); windows never span parts | `runBuildMatrix` option 2 |
 | 5 | `ac-cluster` | fit exemplar library + assign every window (see Clustering) | `runDistanceSim`, `apclusterSparse`, `runClusterLibrary` |
 | 6 | `ac-results` | `cluster_detail_results.csv` (part, Harp time, video frame via register-37 pulses), library, cluster×cluster similarity, QC report | `runTimestampClusterPairing`, `Cluster2MotionJT2`, `FrameLossPulseTimeJT` |
 | 7 | `ac-clips` (optional) | per-cluster videos | existing `clusterclips_src` |
@@ -250,3 +250,11 @@ everywhere raises instead of merging silently). On the same fits this gives a la
 vertical states covering 4.3% / 2.9%. Both never-entered states label exactly one session's fitting stretch
 (042425_2lc week 14 open arena, J = 1.0 because both half-models carve it out): see the QC finding in LABNOTES
 "MitoPark: IMU off the animal".
+
+**Amendment 3 (2026-12-25, approved by the user, before any statistics or genotype contact).** Data recorded while the
+board was off the animal are excluded automatically: `ac-preprocess` finds the periods (`sensor_off.py`, thresholds
+fixed there), `ac-windows` drops their windows, and rule 1's existing coverage requirement (≥ 90% of minutes 0–30)
+decides whether the session stays. Folder names are not used. Effect on the 433 included sessions: three leave
+(042425_2lc week 14 open, 021626_2_mitop week 8 3D, 030926_f4 week 13 3D at 87% coverage); the coverage of the other
+430 is unchanged. Windows dropped for this reason don't count towards the > 10% data-loss rule. The vocabularies of
+the first run were fitted with these sessions; they need a refit before the statistics.

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -13,12 +15,27 @@ from . import features as features_mod
 from . import harp
 from .discover import Part, discover
 
+if TYPE_CHECKING:
+    from .sensor_off import SensorOffOptions
+
 QC_REGISTERS = {43: "temperature", 44: "tx_retries", 45: "battery", 55: "rx_quality"}
 
 
 def _write_manifest(out: Path, stage: str, info: dict) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{stage}.manifest.json").write_text(json.dumps(info, indent=1, default=str))
+
+
+def run_discover(data_root: Path, out: Path) -> dict:
+    """Stage 1: what ``run_decode`` would process: every part with its companion files, and skipped duplicate logs."""
+    from .dataset import arena_of
+
+    duplicates: list[dict] = []
+    parts = discover(data_root, excluded=duplicates)
+    info = {"data_root": str(data_root), "n_recordings": len({p.recording for p in parts}),
+            "parts": [{**p.to_json(), "arena": arena_of(p.recording)} for p in parts], "excluded_parts": duplicates}
+    _write_manifest(out, "discover", info)
+    return info
 
 
 def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]:
@@ -72,6 +89,54 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
     return kept
 
 
+def _part_quality(args: tuple[str, str, dict]) -> dict:
+    from . import sensor_off as so
+
+    out, part_id, opt = args
+    m = pd.read_parquet(Path(out) / "decoded" / part_id / "motion.parquet")
+    t, v = m["t"].to_numpy(), m[list(harp.MOTION_COLUMNS)].to_numpy(np.int64)
+    cm = features_mod.clean_motion(t, v)
+    sec = so.per_second(t, v)
+    ev = so.off_events(sec, so.SensorOffOptions(**opt))
+    kept, lost = len(cm.window_start), len(cm.dropped_window_t)
+    return {"part_id": part_id, "seconds": len(sec), "n_motion": len(t), "n_missing": cm.n_inserted,
+            "windows_kept_after_loss": kept, "windows_dropped_loss": lost,
+            "loss_pct": round(100 * lost / max(kept + lost, 1), 2),
+            "sensor_off": ev, "sensor_off_s": int(sum(e["end_s"] - e["start_s"] for e in ev))}
+
+
+def run_preprocess(out: Path, sensor_opt: SensorOffOptions | None = None, jobs: int = 1) -> dict:
+    """Stage 3: data quality per decoded part: windows lost to dropped samples, and the periods when the board was
+    off the animal (``sensor_off``). Writes ``preprocess.manifest.json``; ``run_windows`` drops those periods."""
+    from .sensor_off import SensorOffOptions
+
+    t0 = time.perf_counter()
+    opt = (sensor_opt or SensorOffOptions()).to_json()
+    dec = json.loads((out / "decode.manifest.json").read_text())
+    rec = {p["part_id"]: p["recording"] for p in dec["parts"]}
+    args = [(str(out), pid, opt) for pid in rec]
+    if jobs > 1:
+        with ProcessPoolExecutor(max_workers=jobs) as ex:
+            parts = list(ex.map(_part_quality, args))
+    else:
+        parts = [_part_quality(a) for a in args]
+    info = {"sensor_off_options": opt, "parts": [{**q, "recording": rec[q["part_id"]]} for q in parts],
+            "sensor_off_s": sum(q["sensor_off_s"] for q in parts), "seconds": round(time.perf_counter() - t0, 2)}
+    _write_manifest(out, "preprocess", info)
+    return info
+
+
+def _sensor_off_events(out: Path) -> dict[str, list[dict]]:
+    """Board-off events per part from the preprocess manifest; the stage is run first if it hasn't been, or if it
+    doesn't cover every decoded part."""
+    f = out / "preprocess.manifest.json"
+    ids = {p["part_id"] for p in json.loads((out / "decode.manifest.json").read_text())["parts"]}
+    info = json.loads(f.read_text()) if f.exists() else {"parts": []}
+    if ids - {q["part_id"] for q in info["parts"]}:
+        info = run_preprocess(out)
+    return {q["part_id"]: q["sensor_off"] for q in info["parts"]}
+
+
 def _centroid_speed(centroid_csv: Path | None, f0: np.ndarray, f1: np.ndarray, fps: float = 30.0,
                     clean: bool = True) -> np.ndarray:
     """Mean video-tracked centroid speed (px/s) over each window's frames [f0, f1). NaN if unavailable.
@@ -102,8 +167,9 @@ def _overlaps(meta: pd.DataFrame, other: pd.DataFrame) -> np.ndarray:
 
 def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path | None = None,
                 connection_map: dict[str, str] | None = None, arena_auto: bool = False,
-                exclude_from: Path | None = None, rotation_map: dict[str, list] | None = None) -> pd.DataFrame:
-    """Stages 3+4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy.
+                exclude_from: Path | None = None, rotation_map: dict[str, list] | None = None,
+                drop_sensor_off: bool = True) -> pd.DataFrame:
+    """Stage 4: clean, filter, featurise and histogram every part. Writes windows.parquet + hist.npy.
 
     ``feature_set="world"``: bin edges are equal-mass quantiles of this dataset's pooled samples, saved to
     ``edges.json``; pass ``edges_file`` to reuse fixed edges (e.g. one set for a whole cohort).
@@ -114,15 +180,18 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
     set, e.g. full minus dev30). Quantile edges are still fitted on all samples unless ``edges_file`` is given.
     ``rotation_map``: {part_id: 3x3 rotation} applied to each part's raw acc/gyro before the features (mounting
     correction, ``scripts/mounting_rotations.py``); parts not in the map are left as recorded.
+    ``drop_sensor_off``: leave out windows recorded while the board was off the animal (``run_preprocess``).
     """
     from dataclasses import replace
 
     from .axes import connection_of
     from .dataset import arena_of
+    from .sensor_off import windows_off
 
     t0 = time.perf_counter()
     dec = json.loads((out / "decode.manifest.json").read_text())
-    metas, feats, cms, conns = [], [], [], []
+    metas, feats, cms, conns, offs = [], [], [], [], []
+    events = _sensor_off_events(out) if drop_sensor_off else {}
     for p in dec["parts"]:
         d = out / "decoded" / p["part_id"]
         m = pd.read_parquet(d / "motion.parquet")
@@ -138,13 +207,16 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
             feats.append(features_mod.rhythm_features(cm.raw, popt, rot))
         else:
             feats.append(features_mod.features(cm.raw, popt, rot))
+        ts, te = cm.t[cm.window_start], cm.t[cm.window_start + features_mod.WIN - 1]
+        offs.append(windows_off(ts, te, float(m["t"].iloc[0]), events.get(p["part_id"], [])))
         cms.append((cm.t, cm.window_start))  # keep timing only, not the raw signal
     if opt.feature_set in ("world", "rhythm"):
         names = list(features_mod.WORLD_NAMES if opt.feature_set == "world" else features_mod.RHYTHM_NAMES)
         if edges_file is not None:
             edges = [np.asarray(e) for e in json.loads(Path(edges_file).read_text())["edges"]]
         else:
-            edges = features_mod.quantile_edges(np.vstack(feats), opt.world_bins)
+            on = [f[~np.repeat(o, features_mod.WIN)] for f, o in zip(feats, offs, strict=True)]
+            edges = features_mod.quantile_edges(np.vstack(on), opt.world_bins)
         (out / "edges.json").write_text(json.dumps({"names": names, "edges": [e.tolist() for e in edges]}))
         log_flags = (False,) * len(names)
     else:
@@ -168,6 +240,9 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
         }))
     meta = pd.concat(metas, ignore_index=True)
     H = np.vstack(hists)
+    off = np.concatenate(offs)
+    n_off = meta.loc[off].groupby("part_id").size().to_dict()
+    meta, H = meta.loc[~off].reset_index(drop=True), H[~off]
     n_excluded = 0
     if exclude_from is not None:
         keep = ~_overlaps(meta, pd.read_parquet(Path(exclude_from) / "windows.parquet"))
@@ -181,6 +256,8 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
                                      "arena_auto": arena_auto,
                                      "exclude_from": str(exclude_from) if exclude_from else None,
                                      "n_excluded": n_excluded,
+                                     "drop_sensor_off": drop_sensor_off, "n_sensor_off": int(off.sum()),
+                                     "sensor_off_windows": n_off,
                                      "rotation_map": rotation_map or {},
                                      "seconds": round(time.perf_counter() - t0, 2)})
     return meta

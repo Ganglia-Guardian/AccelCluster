@@ -18,7 +18,10 @@ cv2 = ["opencv-python>=4.8"]
 stats = ["statsmodels>=0.14"]
 
 [project.scripts]
+ac-discover = "accelcluster.cli:discover_main"
 ac-decode = "accelcluster.cli:decode_main"
+ac-preprocess = "accelcluster.cli:preprocess_main"
+ac-kinematics = "accelcluster.kinematics:main"
 ac-windows = "accelcluster.cli:windows_main"
 ac-cluster = "accelcluster.bench:cluster_main"
 ac-bench = "accelcluster.bench:bench_main"

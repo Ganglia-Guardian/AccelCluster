@@ -24,8 +24,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from accelcluster.dataset import Dataset, open_dataset
-from accelcluster.features import WIN, ProcessingOptions, _highpass, _medfilt
+from accelcluster.dataset import open_dataset
+from accelcluster.kinematics import window_kinematics
 
 
 def jaccard_match(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -34,43 +34,6 @@ def jaccard_match(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     inter = ct.to_numpy().astype(float)
     union = inter.sum(1, keepdims=True) + inter.sum(0, keepdims=True) - inter
     return pd.Series((inter / union).max(1), index=ct.index)
-
-
-def window_kinematics(ds: Dataset) -> pd.DataFrame:
-    opt = ProcessingOptions()
-    rows = []
-    for part in ds.parts:
-        t, raw = part.motion()
-        acc = raw[:, 0:3] * (opt.acc_range_g / 32768.0)
-        gyr = raw[:, 3:6] * (opt.gyr_range_dps / 32768.0)
-        med = np.column_stack([_medfilt(acc[:, i], opt.medfilt) for i in range(3)])
-        gm = np.column_stack([_medfilt(gyr[:, i], opt.medfilt) for i in range(3)])
-        ba = np.column_stack([_highpass(med[:, i], opt.highpass) for i in range(3)])
-        ga = med - ba
-        g = ga / np.linalg.norm(ga, axis=1, keepdims=True)
-        av = (ba * g).sum(1)
-        ah2 = (ba ** 2).sum(1) - av ** 2
-        w = ds.windows[ds.windows["part_id"] == part.part_id]
-        i0 = np.searchsorted(t, w["t_start"].to_numpy())  # this dataset's windows (hold-out sets have gaps)
-        if (np.abs(t[np.minimum(i0, len(t) - 1)] - w["t_start"].to_numpy()) > 1e-6).any():
-            raise ValueError(f"{part.part_id}: window starts not found in the cleaned samples")
-        idx = i0[:, None] + np.arange(WIN)
-
-        def r(x: np.ndarray, idx: np.ndarray = idx) -> np.ndarray:
-            return x[idx]
-
-        rows.append(pd.DataFrame({
-            "window": w["window"].to_numpy(), "part_id": part.part_id,
-            "pitch": r(-g[:, 0]).mean(1),
-            "av2": r(av ** 2).mean(1), "ah2": r(ah2).mean(1),
-            **{f"gyro_{ax}_sd": r(gm[:, i]).std(1) for i, ax in enumerate("xyz")},
-        }))
-    k = pd.concat(rows, ignore_index=True)
-    # rows in ds.windows order (window numbers repeat across the animals of a cohort; part ids don't)
-    k = ds.windows[["part_id", "window"]].merge(k, on=["part_id", "window"], how="left", validate="1:1")
-    if k["pitch"].isna().any():
-        raise ValueError(f"{int(k['pitch'].isna().sum())} windows without kinematics")
-    return k[["window", *k.columns.drop(["window"])]]
 
 
 def main() -> None:

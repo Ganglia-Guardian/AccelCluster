@@ -105,7 +105,8 @@ def main(argv: list[str] | None = None) -> None:
                 sessions.append({"cohort": name, "mouse": mdir.name, "recording": r.recording,
                                  "start": ws["session_start"].min() if len(ws) else pd.NaT,
                                  "week": r.week, "arena": r.arena, "tags": r.tags, "qc_flags": r.qc_flags,
-                                 "dropped_pct": r.dropped_pct, "hours": r.hours, "coverage_0_30": round(cov, 3),
+                                 "dropped_pct": r.dropped_pct,
+                                 "sensor_off_min": getattr(r, "sensor_off_min", 0.0), "hours": r.hours, "coverage_0_30": round(cov, 3),
                                  "step": step})
     s = pd.DataFrame(sessions).sort_values(["mouse", "start"]).reset_index(drop=True)
     reason = []
@@ -116,7 +117,8 @@ def main(argv: list[str] | None = None) -> None:
         if r.qc_flags:
             why.append(f"qc: {r.qc_flags}")
         if r.coverage_0_30 < MIN_COVERAGE:
-            why.append(f"minutes 0-30 covered {r.coverage_0_30:.0%}")
+            off = f" (board off the animal {r.sensor_off_min:g} min)" if r.sensor_off_min > 0 else ""
+            why.append(f"minutes 0-30 covered {r.coverage_0_30:.0%}{off}")
         reason.append("; ".join(why))
     s["reason"] = reason
     ok = s["reason"] == ""

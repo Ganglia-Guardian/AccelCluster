@@ -754,3 +754,25 @@ diagonal Gaussians in ~tens of whitened PCA dimensions, one 300 ms window's log-
 any transition prior (log 1e-4 ≈ −9 nats). Stickiness is not the lever here; keep κ = 100 (no protocol change). If
 smoother states are wanted, the candidates are on the emission side (tempered emissions, fewer dimensions, longer
 or overlapping windows), not tested.
+
+## Sensor-off detector (2026-12-25, genotype-blind; `src/accelcluster/sensor_off.py`, SPEC MitoPark amendment 3)
+
+Goal (user): find and exclude data recorded while the board was off the animal, without a hand-made list. Developed on
+per-second IMU summaries of every decoded part of both MitoPark cohorts and both wildtype rounds (1,442 h).
+
+- **"Still and level" is not specific.** The November rule (gyro-y SD < 1 °/s, |ĝ_z| > 0.9, ≥ 60 s) also catches
+  sleeping wildtype mice, which hold the head with the board level for 60–115 s at a time.
+- **The gyroscope separates them.** 3-axis gyro SD per second: board on a surface ~0.11 °/s (noisy boards up to 0.55,
+  e.g. 021626_2_mitop wk 8); resting mouse ~0.6–3 °/s. Three worn, deeply still mice in a normal head posture reach the
+  noise floor for 31, 31 and 137 s (smoothed), hence the level condition for the short tiers.
+- **Rule:** see the module docstring (three tiers, then growth, merging, 30 s padding).
+- **Result:** 41 parts with events. Largest unflagged runs are ends of parts, just under the minimum duration.
+- **Independent checks** (neither is used by the rule): (1) the events mostly start within ~2 min after the usable
+  length written in the part's folder name (10 → 10.3 min, 38 → 38.8, 198 → 198.0; 011625_4 "only 8mins with
+  accelerometer ON" → 7.6); (2) the video centroid moves (> 30 px/s) in a median ~40% of the windows inside events,
+  against 0% (p95 9%) in worn rests ≥ 45 s.
+- **Limits:** the thresholds were set on all four datasets, so there is no untouched test set; the check on new data is
+  the next cohort. A removal without a still period (board carried around) is not detected. A board resting on its
+  edge is called only after 5 min.
+- Event list: work folder `reports/sensor-off-2026-12-25/events_all_cohorts.csv`. Rebuilt windows without these
+  periods: `ac-out/mp1|mp2/legacy-boardon/`; sessions and fitting sets: `ac-out/mitopark-boardon/`.
