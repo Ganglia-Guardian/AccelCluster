@@ -776,3 +776,38 @@ per-second IMU summaries of every decoded part of both MitoPark cohorts and both
   edge is called only after 5 min.
 - Event list: work folder `reports/sensor-off-2026-12-25/events_all_cohorts.csv`. Rebuilt windows without these
   periods: `ac-out/mp1|mp2/legacy-boardon/`; sessions and fitting sets: `ac-out/mitopark-boardon/`.
+
+## Model-free vertical measure, and what the models' "vertical" states are (2026-12-25, genotype-blind)
+
+Why: design B's primary readout (share of windows in vertical vocabulary states) depends on the model. Code:
+`src/accelcluster/vertical.py`, `scripts/vertical_measure.py` (readouts, validation; criteria in its docstring, fixed
+before the first run), `scripts/vertical_model_check.py`. Data: 206 included 3D sessions, minutes 0–30, 13 animals,
+board-off periods removed. Outputs: `ac-out/mitopark-boardon/vertical/`.
+
+| readout | split-half (within animal) | worst session ρ / slope r over thresholds | ρ with A's models | ρ with B's |
+|---|---|---|---|---|
+| vertical_time (own power > 1/2 along gravity) | 0.89 (0.88) | 0.54 / 0.50 | 0.27 | 0.22 |
+| vertical_given_moving | 0.91 (0.90) | 0.81 / 0.72 | 0.29 | 0.21 |
+| vertical_energy | 0.95 (0.93) | no threshold | 0.32 | 0.10 |
+| nose_up_time (> 45°; added after the first run) | 0.98 (0.95) | 0.99 / 0.93 | 0.65 | −0.18 |
+| nose_down_time (< −45°; added after the first run) | 0.99 (0.99) | 0.94 / 0.99 | −0.33 | 0.52 |
+| the models among themselves | | | 0.81 | 0.69 |
+
+1. **No readout meets the agreement criterion** (≥ the models' agreement among themselves), because the models' vertical
+   states are not mainly vertical movement. Only 9–20% of their windows move mostly vertically (1.5–1.8% elsewhere),
+   and they contain 20–36% of all such windows. A state is called vertical by its *summed* power, and the top 10% of
+   its windows carry 35–45% of it.
+2. **They are head postures, and A and B picked opposite ones.** Tilted > 45° nose up: 64–88% of the windows in A's
+   vertical states, 13–36% in B's (all windows: 16%). Nose down: 10–29% in A's, 39–52% in B's (all windows: 4%). So "robust = holds in
+   A and in B" would compare different behaviours.
+3. **Nose up is rearing and climbing.** Side cameras, 021626_2_mitop week 8, the five most nose-up moments: at walls or on
+   the side of columns wherever visible; the five most nose-down: heading down, tail up (`reports/vertical-measure-2026-12-25/`).
+   Ten frames of one session: enough for the sign of z (4f left it to the photo), not a validation of the behaviour.
+4. Limit: nose elevation includes each animal's mounting offset (cemented, so constant within an animal): slopes over
+   weeks are comparable, levels between animals less so.
+
+Correction: "IMU off the animal" above and its report call 021626_3_mitop week 16's pauses (ĝ_z −0.92) nose *down*. By
+the board map and this video they are nose *up*. The conclusion (board on the head, session stays) is unchanged.
+
+Not adopted: changing the primary readout is the user's decision, for the analysis-design step. Suggestion: nose_up_time
+as the primary readout, model-free, the same definition in both cohorts.

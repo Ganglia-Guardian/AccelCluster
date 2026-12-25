@@ -3,7 +3,8 @@
     ac-kinematics --out <dataset or cohort dir>   # writes <animal dir>/kinematics.parquet
 
 Same median filter and gravity split as the features. ĝ = GA/‖GA‖, BA = dynamic acceleration, a_v = BA·ĝ (vertical),
-a_h = the rest. Columns: window, part_id, pitch (−ĝ_x), av2 = mean a_v², ah2 = mean ‖a_h‖² (g²), gyro_{x,y,z}_sd.
+a_h = the rest. Columns: window, part_id, pitch (−ĝ_x, uprightness), g_y, g_z (rest of ĝ, device
+axes), av2 = mean a_v², ah2 = mean ‖a_h‖² (g²), gyro_{x,y,z}_sd.
 Vertical share of a window or a group of windows = av2 / (av2 + ah2); 1/3 for isotropic motion.
 """
 
@@ -44,6 +45,7 @@ def window_kinematics(ds: Dataset) -> pd.DataFrame:
         rows.append(pd.DataFrame({
             "window": w["window"].to_numpy(), "part_id": part.part_id,
             "pitch": (-g[:, 0])[idx].mean(1),
+            "g_y": g[:, 1][idx].mean(1), "g_z": g[:, 2][idx].mean(1),
             "av2": (av ** 2)[idx].mean(1), "ah2": ah2[idx].mean(1),
             **{f"gyro_{ax}_sd": gm[:, i][idx].std(1) for i, ax in enumerate("xyz")},
         }))

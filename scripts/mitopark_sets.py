@@ -106,7 +106,8 @@ def main(argv: list[str] | None = None) -> None:
                                  "start": ws["session_start"].min() if len(ws) else pd.NaT,
                                  "week": r.week, "arena": r.arena, "tags": r.tags, "qc_flags": r.qc_flags,
                                  "dropped_pct": r.dropped_pct,
-                                 "sensor_off_min": getattr(r, "sensor_off_min", 0.0), "hours": r.hours, "coverage_0_30": round(cov, 3),
+                                 "sensor_off_min": getattr(r, "sensor_off_min", 0.0),
+                                 "hours": r.hours, "coverage_0_30": round(cov, 3),
                                  "step": step})
     s = pd.DataFrame(sessions).sort_values(["mouse", "start"]).reset_index(drop=True)
     reason = []

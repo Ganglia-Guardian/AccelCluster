@@ -5,7 +5,8 @@
 
 A session is a recording (its parts merged). Columns: mouse, recording, week (from w8 / wk16 / week24 in the
 recording path), arena, tags (saline, ldopa, pre, post), parts, hours, motion samples, windows kept and dropped
-(IMU data loss, %, not counting windows dropped because the board was off the animal), minutes with the board off, camera pulses, centroid track present, board lateral axis and tilt (from the NAS inventory, by Harp
+(IMU data loss, %, not counting windows dropped because the board was off the animal), minutes with the board off,
+ camera pulses, centroid track present, board lateral axis and tilt (from the NAS inventory, by Harp
 file name), excluded parts at decode, and QC flags (proposed rules: > 10% windows dropped, no camera pulses, week or
 arena not resolved, lateral axis not y).
 """
