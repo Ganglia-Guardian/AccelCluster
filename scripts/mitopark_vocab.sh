@@ -5,7 +5,8 @@
 #   bash scripts/mitopark_vocab.sh            # full run
 #   KS="8" SEEDS="0" CFG='...' RUN=smoke bash scripts/mitopark_vocab.sh   # smoke test
 set -u
-R="bash /work/AccelCluster/env/acrun.sh"
+SRC=${SRC:-/work/AccelCluster}  # a frozen copy of the repo for unattended runs (acrun.sh mounts its own repo at /src)
+R="bash $SRC/env/acrun.sh"
 O=${O:-/work/ac-out/mitopark}
 RUN=${RUN:-hmm-vocab}  # not NAME: WSL sets NAME to the host name
 KS=${KS:-96 80 64 48 32 24 16}  # largest first: the longest fits start first
@@ -28,7 +29,7 @@ design() {
   step "fine_$1" $R python /src/scripts/fine_clusters.py --out "$d" --dir "$res" &&
   step "vocabulary_$1" $R python /src/scripts/vocabulary.py --out "$d" --dir "$res"
 }
-docker build -q -f /work/AccelCluster/env/Dockerfile -t accelcluster:dev /work/AccelCluster >> "$O/$RUN.build.out" 2>&1
+[ "${BUILD:-1}" = 1 ] && docker build -q -f "$SRC/env/Dockerfile" -t accelcluster:dev "$SRC" >> "$O/$RUN.build.out" 2>&1
 design A "$JOBS_A" & pa=$!
 design B "$JOBS_B" & pb=$!
 wait $pa; sa=$?; wait $pb; sb=$?
