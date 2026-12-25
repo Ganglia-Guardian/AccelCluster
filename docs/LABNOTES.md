@@ -858,7 +858,7 @@ accelerometer broadly tracks the body. Changes in `vertical.py`: `pitched_up_tim
    - **Pitched down: the head was down in 26 of 28, the body in only 6 of 29.** The rest peer over an edge, sniff the floor
      or groom with the body level. So "tracks the body" holds for up, not for down.
    - Limits: one rater, who isn't a behaviour expert; moments were drawn by levelled class, which favours the levelled
-     version in the comparison; these are not prevalence estimates. 9 of 28 "level" moments looked head-down.
+     version in the comparison; these are not prevalence estimates. 9 of 29 "level" moments looked head-down.
    - Files: `reports/vertical-measure-2026-12-25/` (`levelled_pitch_examples.png`, crops, key, ratings).
 4. **Open: slow drift.** An animal's level reference from early and late weeks differs by 7–29° (median 14°), more than one
    session's scatter (8°). Posture or board, can't tell. Slopes with the animal's level and with the nearest flat
