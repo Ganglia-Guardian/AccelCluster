@@ -14,8 +14,14 @@ nothing per animal is printed and no direction of change is reported. Criteria, 
 3. agreement with the models' vertical share: median session rank correlation over the models >= the models' own median
    agreement with each other (within a design);
 4. reported, no threshold: rank correlation with moving time (is it only an activity measure?).
-The nose_up_time / nose_down_time readouts were added after the first run, which showed that the models' vertical
-states are mostly head postures (``vertical_model_check.py``); same criteria, thresholds 35-55 degrees.
+Pitch readouts were added after the first run (the models' vertical states are mostly tilted postures,
+``vertical_model_check.py``), levelling and ``vertical_time`` = pitched up, down or moving vertically after the second.
+Same criteria; pitch thresholds 35-55 degrees.
+
+Levelling: one rotation per animal from its flat-arena sessions (minutes 0-30, all weeks), windows that move and whose
+tracked speed is above that animal's median for moving windows (walking). Alternatives, compared with the default by the
+same rank correlations: ``none``; ``early`` (reference from the first half of the weeks); ``week`` (the flat session
+nearest in time, which also removes slow drifts of posture or board).
 """
 
 from __future__ import annotations
@@ -30,20 +36,38 @@ import numpy as np
 import pandas as pd
 from mitopark_sets import session_windows
 
-from accelcluster.vertical import MOVE_G, NOSE_DEG, SHARE, nose_elevation, vertical_readouts, window_flags
+from accelcluster.vertical import MOVE_G, PITCH_DEG, SHARE, level_rotation, vertical_readouts, window_flags
 
 SETS = {"0-30": (0.0, 1800.0), "30-60": (1800.0, 3600.0)}
 MIN_COVER, STEP_S = 0.5, 0.3
 SHARES, MOVES = (0.4, 0.45, SHARE, 0.55, 0.6), (MOVE_G, 0.1, 0.2)
 ARENA = "3d_high"
-NOSE = (35.0, 40.0, NOSE_DEG, 50.0, 55.0)
-READOUTS = ("vertical_time", "vertical_given_moving", "vertical_energy", "nose_up_time", "nose_down_time")
+PITCHES = (35.0, 40.0, PITCH_DEG, 50.0, 55.0)
+PITCH_READOUTS = ("vertical_time", "pitched_time", "pitched_up_time", "pitched_down_time")
+READOUTS = (*PITCH_READOUTS, "vertical_move_time", "vertical_given_moving", "vertical_energy")
+MIN_WALK = 200  # windows (1 min) of walking for a level reference
+
+
+def levels(w: pd.DataFrame, sessions: list[dict]) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Level rotations of one animal: (all weeks, first half of the weeks, {3D recording: nearest flat session's})."""
+    week = {s["recording"]: float(s["week"]) for s in sessions}
+    flat = {s["recording"] for s in sessions if s["arena"] != ARENA}
+    x = w[w["recording"].isin(flat) & (w["tis"] < 1800) & window_flags(w)[0]]
+    x = x[x["centroid_speed"] > x["centroid_speed"].median()]
+    n = x["recording"].value_counts()
+    ok = sorted((week[r], r) for r in n.index[n >= MIN_WALK])
+    by_rec = {r: level_rotation(x[x["recording"] == r]) for _, r in ok}
+    early = {r for wk, r in ok if wk <= np.median([k for k, _ in ok])}
+    near = {r: by_rec[min(ok, key=lambda k: abs(k[0] - week[r]))[1]] for r in week}
+    return level_rotation(x), level_rotation(x[x["recording"].isin(early)]), near
 
 
 def animal(mdir: str, sessions: list[dict], labels: dict[str, str]) -> tuple[list[dict], list[dict]]:
     root = Path(mdir)
-    w = session_windows(root).merge(pd.read_parquet(root / "kinematics.parquet"), on=["part_id", "window"],
-                                    validate="1:1")
+    key = ["part_id", "window"]
+    w = session_windows(root).merge(pd.read_parquet(root / "kinematics.parquet"), on=key, validate="1:1")
+    w = w.merge(pd.read_parquet(root / "windows.parquet", columns=[*key, "centroid_speed"]), on=key, validate="1:1")
+    level, early, near = levels(w, sessions)
     for name, d in labels.items():  # labels were made on the windows before board-off removal: join on time
         lab = pd.read_parquet(Path(d) / "labels" / f"{root.name}.parquet", columns=["part_id", "t_start", "vertical"])
         w = w.merge(lab.rename(columns={"vertical": f"model:{name}"}), on=["part_id", "t_start"], how="left",
@@ -56,23 +80,25 @@ def animal(mdir: str, sessions: list[dict], labels: dict[str, str]) -> tuple[lis
         for name, (t0, t1) in sets.items():
             x = ws[(ws["tis"] >= t0) & (ws["tis"] < t1)]
             if len(x) * STEP_S >= MIN_COVER * (t1 - t0):
-                rows.append({**s, "set": name, "windows": len(x), **vertical_readouts(x)})
+                rows.append({**s, "set": name, "windows": len(x), **vertical_readouts(x, level)})
         x = ws[(ws["tis"] >= 0) & (ws["tis"] < 1800)]
         if s["arena"] != ARENA or x.empty:
             continue
         v = {"mouse": s["mouse"], "week": s["week"]}
         odd = (x["tis"] // 60).to_numpy().astype(int) % 2 == 1
         for h, sel in (("a", ~odd), ("b", odd)):
-            v |= {f"{k}|{h}": z for k, z in vertical_readouts(x[sel]).items()}
-        v |= {k: z for k, z in vertical_readouts(x).items()}
+            v |= {f"{k}|{h}": z for k, z in vertical_readouts(x[sel], level).items()}
+        v |= {k: z for k, z in vertical_readouts(x, level).items()}
         for sh in SHARES:
             for mv in MOVES:
                 moving, vert = window_flags(x, sh, mv)
-                v[f"vertical_time@{sh:g},{mv:.2f}"] = vert.mean()
+                v[f"vertical_move_time@{sh:g},{mv:.2f}"] = vert.mean()
                 v[f"vertical_given_moving@{sh:g},{mv:.2f}"] = vert.sum() / max(moving.sum(), 1)
-        elev = nose_elevation(x)
-        for deg in NOSE:
-            v[f"nose_up_time@{deg:g}"], v[f"nose_down_time@{deg:g}"] = (elev > deg).mean(), (elev < -deg).mean()
+        for deg in PITCHES:
+            r = vertical_readouts(x, level, pitch_deg=deg)
+            v |= {f"{k}@{deg:g}": r[k] for k in PITCH_READOUTS}
+        for alt, lev in (("none", None), ("early", early), ("week", near[s["recording"]])):
+            v |= {f"{k}~{alt}": z for k, z in vertical_readouts(x, lev).items() if k in PITCH_READOUTS}
         v |= {c: x[c].astype(float).mean() for c in x if c.startswith("model:")}
         val.append(v)
     return rows, val
@@ -120,6 +146,13 @@ def validate(d: pd.DataFrame) -> dict:
             r["threshold_min_slope_r"] = min(float(slo[k].corr(slo[c])) for c in var)
             r["thresholds"] = {c.split("@")[1]: [round(rho(k, c), 3), round(float(slo[k].corr(slo[c])), 3),
                                                  round(float(d[c].median()), 4)] for c in var}
+        alt = [c for c in d if str(c).startswith(k + "~")]
+        if alt:  # [session rho, slope r, median, SD over animals of the animal mean] per levelling
+            by = d.groupby("mouse")
+            r["levelling"] = {c.split("~")[1]: [round(rho(k, c), 3), round(float(slo[k].corr(slo[c])), 3),
+                                                round(float(d[c].median()), 4), round(float(by[c].mean().std()), 4)]
+                              for c in alt}
+            r["animal_sd"] = float(by[k].mean().std())
         res["readouts"][k] = {a: (round(b, 4) if isinstance(b, float) else b) for a, b in r.items()}
     return res
 

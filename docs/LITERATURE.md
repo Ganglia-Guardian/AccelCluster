@@ -383,6 +383,53 @@ Nothing here argues for changing the pre-registered MitoPark analysis. What the 
     - Alcacer et al. (Costa lab): Klaus-style IMU + video AP clustering of L-DOPA dyskinesia, cited by DISSeCT.
     - Mimica et al.: rat pose mapping that uses IMU head orientation.
 
+## 7. Precedent for the vertical measure (added 2026-12-25)
+
+Read in full text unless marked. Search: web plus Europe PMC / PMC open texts; a targeted search, not a systematic review.
+
+**Vertical behaviour declines early in MitoPark mice.**
+- **Galter et al. 2010** (Genes Brain Behav 9:173): "vertical movements decline earlier and faster than horizontal
+  movements". Beam breaks 7.5 cm above the floor, 60 min, 7–8 littermate pairs per age. MitoPark vs control, vertical /
+  horizontal: 12 weeks ~50% / 75%; 24 weeks ~25% / 50%; 40 weeks ~10% / 25%. At 6 weeks both were *higher* than controls.
+  Age × genotype for vertical F(4,65) = 7.41, P < 0.0001. Read as axial, postural impairment. **The main citation for
+  why we measure this.** Separate animals per age as far as the text says; ours are followed over weeks.
+- **Chen et al. 2019** (J Neurochem 150:56): open-field locomotion and rearing impaired from 10 weeks, rotarod only from 16.
+- **Willard et al. 2015** (Neuroscience 301:254; abstract only): with gradual 6-OHDA depletion in mice, rearing fell linearly
+  with dopamine, while locomotion held until ~70% was lost.
+
+**Gravity on the head as posture.**
+- **Klaus et al. 2017** (Neuron 95:1171), the pipeline's origin: GA_AP, gravity along the anterior-posterior axis of a head-mounted
+  accelerometer (0.5 Hz low-pass), "captures changes in posture, e.g., during rearing". Checked against vertical head
+  position in video: R² = 0.72–0.76, n = 2 mice. **The same quantity as ours**; a fixed cutoff and levelling are our additions.
+- **Fayat et al. 2025, DISSeCT** (§6.2): head pitch separates behaviours: rapid head rotations in grooming at head pitch
+  **< −45°**, in rearing > 0°, sniffing locomotion ~40° down. Supports pitch as readout, and **warns that "pitched down" includes
+  grooming and floor sniffing**, as our video shows.
+- **Venkatraman et al. 2010** (J Neurophysiol 104:569; abstract only): rearing, grooming, eating and rest recognised from a
+  head-mounted accelerometer in mice (neural network on scored video, no angle).
+- **Pasquet et al. 2016** (Sci Rep 6:35689), **Fayat et al. 2021** (Sensors 21:6318): head tilt from head IMUs in rats; with
+  offset calibration and a tuned attitude filter, < 1.5° mean error against motion capture. Their filters use the gyro; ours
+  is accelerometer-only.
+
+**Levelling per animal.**
+- **Kawatsu et al. 2010** (EURASIP J Adv Signal Process, 732586; title and search summary only): attachment angles of loggers on
+  sharks estimated per animal and corrected. **Gunner et al. 2021** (Anim Biotelemetry 9; abstract and search summary only): dead-reckoning
+  code that rotates tag data by pitch/roll/yaw offsets. **Shepard et al. 2008** (Endang Species Res 10:47; abstract only): static
+  acceleration as posture. So correcting the attachment angle is standard practice in biologging; no rodent head-IMU
+  paper found that levels on flat-floor walking as we do.
+
+**Vertical exploration beyond rearing.**
+- **Wexler, Benjamini & Golani 2018** (R Soc Open Sci 5:180069): with a climbable wall, mice treat the vertical as its own
+  dimension of exploration (rearing, then ascents). Supports counting climbing with rearing.
+- Peering down: the nearest named behaviour is **head dipping** (elevated plus maze, hole board), usually read as exploration
+  or risk assessment. Seen in search summaries only; needs a primary reference before citing.
+
+**Not found:** a published fixed pitch cutoff for rearing on a head IMU, or a combined up + down measure. ±45° and
+`vertical_time` are our definitions: state them as such and show the 35–55° sensitivity.
+
+**What to do with it.** Cite Galter and Chen for the question, Klaus and DISSeCT for the signal. Their "vertical activity" is
+rearing, so **`pitched_up_time` is the readout comparable with the literature**; down and the union are new and should be
+reported beside it, not only as a sum (down is 3 times as frequent and would dominate).
+
 ## Sources
 
 - Klaus et al. 2017 — https://ctn.zuckermaninstitute.columbia.edu/sites/default/files/content/Publications/2017/Klaus%2C%20The%20Spatiotemporal%20Organization%20of%20the%20Striatum%20Encodes%20Action%20Space.pdf
@@ -411,3 +458,13 @@ Nothing here argues for changing the pre-registered MitoPark analysis. What the 
 - Campello, Moulavi & Sander 2013, PAKDD (LNAI 7819:160) — https://dm.cs.tu-dortmund.de/mlbits/cluster-density-hdbscan
 - Deuflhard & Weber 2004, Linear Algebra Appl 398:161 (PCCA+) — https://www.ipam.ucla.edu/abstract/?tid=3687
 - Hennig 2007 clusterwise stability (fpc::clusterboot docs) — https://search.r-project.org/CRAN/refmans/fpc/html/clusterboot.html
+- Galter et al. 2010 — https://pmc.ncbi.nlm.nih.gov/articles/PMC4154513 (doi 10.1111/j.1601-183x.2009.00542.x)
+- Chen et al. 2019 — https://pmc.ncbi.nlm.nih.gov/articles/PMC6592720 (doi 10.1111/jnc.14702)
+- Willard et al. 2015 — https://pmc.ncbi.nlm.nih.gov/articles/PMC4527082 (doi 10.1016/j.neuroscience.2015.05.068)
+- Venkatraman et al. 2010 — https://pmc.ncbi.nlm.nih.gov/articles/PMC2904210 (doi 10.1152/jn.00121.2010)
+- Pasquet et al. 2016 — https://pmc.ncbi.nlm.nih.gov/articles/PMC5073323 (doi 10.1038/srep35689)
+- Fayat et al. 2021 — https://pmc.ncbi.nlm.nih.gov/articles/PMC8472891 (doi 10.3390/s21186318)
+- Wexler et al. 2018 — https://pmc.ncbi.nlm.nih.gov/articles/PMC5882751 (doi 10.1098/rsos.180069)
+- Kawatsu et al. 2010 — https://doi.org/10.1155/2010/732586
+- Gunner et al. 2021 — https://doi.org/10.1186/s40317-021-00245-z
+- Shepard et al. 2008 — https://doi.org/10.3354/esr00084

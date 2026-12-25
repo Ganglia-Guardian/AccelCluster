@@ -809,7 +809,8 @@ board-off periods removed. Outputs: `ac-out/mitopark-boardon/vertical/`.
 Correction: "IMU off the animal" above and its report call 021626_3_mitop week 16's pauses (ĝ_z −0.92) nose *down*. By
 the board map and this video they are nose *up*. The conclusion (board on the head, session stays) is unchanged.
 
-Not adopted: changing the primary readout is the user's decision, for the analysis-design step. Suggestion: nose_up_time
+**Superseded the same evening** ("Vertical measure, second look" below): nose_up_time / nose_down_time were not levelled per animal
+and are gone from the code. Original text: changing the primary readout is the user's decision. Suggestion: nose_up_time
 as the primary readout, model-free, the same definition in both cohorts.
 
 ## Pipeline completed: ac-clips, ac-run (2026-12-25)
@@ -823,3 +824,48 @@ Fixed on the way: `ac-cluster` accepts a cohort; a part with no windows left no 
 `ac-decode` keeps its sample counts and redoes a log whose size changed; time in session counts from the part's first
 sample instead of its first kept window (≤ 2.1 s in included MitoPark sessions; 2 drug sessions were off by 135 and 212 s);
 `ac-results --model` maps groups by model state, so a frozen model's groups work on new animals.
+
+## Vertical measure, second look: up and down, levelled per animal, video check (2026-12-25 evening, genotype-blind)
+
+User: all vertical behaviours count (peering down too), and the measure shouldn't be phrased as "nose up", since the
+accelerometer broadly tracks the body. Changes in `vertical.py`: `pitched_up_time`, `pitched_down_time`, `pitched_time`
+(either), and `vertical_time` = pitched up, pitched down or moving vertically. The old movement-only `vertical_time` is now
+`vertical_move_time`. Same 206 sessions and criteria as above.
+
+1. **Pitch must be levelled per animal; the first version wasn't.** Median pitch while moving differs by up to 64° between
+   animals and is almost the same for an animal in both arenas (r 0.95–0.97): board angle, mostly. Unlevelled, time > 30° up
+   ran from 1% to 61% across animals; levelled, 4–13%. Weekly slopes of `pitched_time` with and without levelling don't
+   agree (r = −0.51; `vertical_time` −0.33), because each animal's cutoff sat at a different real angle. So the first
+   version's readouts and its "16% up, 4% down" are not usable. Levelled (> 45°): 3.2% up, 9.6% down.
+   Level = median gravity while walking on the flat floor, one rotation per animal over all weeks.
+2. **Validation (levelled).**
+
+| readout | median | split-half (within animal) | worst session ρ / slope r, 35–55° | ρ with A's / B's models | ρ with moving time |
+|---|---|---|---|---|---|
+| vertical_time | 0.130 | 0.96 (0.95) | 0.93 / 0.87 | 0.30 / 0.20 | 0.28 |
+| pitched_time | 0.118 | 0.96 (0.95) | 0.95 / 0.89 | 0.27 / 0.18 | 0.31 |
+| pitched_up_time | 0.023 | 0.95 (0.94) | 0.95 / 0.97 | 0.36 / 0.05 | 0.22 |
+| pitched_down_time | 0.081 | 0.97 (0.95) | 0.95 / 0.92 | 0.09 / 0.09 | 0.32 |
+| vertical_move_time | 0.019 | 0.89 (0.88) | 0.54 / 0.50 | 0.27 / 0.22 | 0.00 |
+
+   Reliability and threshold criteria pass for the four pitch readouts; agreement with the models still fails (models
+   among themselves 0.81 / 0.69), as before.
+3. **Video, 11 animals, blind.** One 3D part per animal; up to 4 moments per class (levelled up / level / down), shuffled;
+   Claude rated body and head from side-camera crops before opening the key. 92 rated, 82 with a clear head.
+   - Agreement with the seen head direction: levelled 80%, unlevelled 52%, levelled by the nearest flat session only
+     45%. Up and down were never swapped. Per animal 43–100% (1–11 moments each).
+   - **Pitched up: the body was reared or climbing in 18 of 26**, level in 7, unclear in 1; the head was up in 21 of 25.
+   - **Pitched down: the head was down in 26 of 28, the body in only 6 of 29.** The rest peer over an edge, sniff the floor
+     or groom with the body level. So "tracks the body" holds for up, not for down.
+   - Limits: one rater, who isn't a behaviour expert; moments were drawn by levelled class, which favours the levelled
+     version in the comparison; these are not prevalence estimates. 9 of 28 "level" moments looked head-down.
+   - Files: `reports/vertical-measure-2026-12-25/` (`levelled_pitch_examples.png`, crops, key, ratings).
+4. **Open: slow drift.** An animal's level reference from early and late weeks differs by 7–29° (median 14°), more than one
+   session's scatter (8°). Posture or board, can't tell. Slopes with the animal's level and with the nearest flat
+   session's agree only at r = 0.50 (`vertical_time`), 0.60 (up), 0.50 (down). The session-level version fits the video
+   worse, so the animal level is the default, and a trend should be reported under both.
+5. **The models still picked opposite directions** after levelling (`vertical_model_check.py`): > 45° up in 33–50% of A's
+   vertical-state windows and 6–24% of B's; down 9–19% in A's, 36–48% in B's.
+
+Wording: "pitched up / pitched down", "vertical posture", with "measured at the head" in the methods. Precedent:
+LITERATURE §7. Not adopted as primary readout: that is the analysis-design step.
