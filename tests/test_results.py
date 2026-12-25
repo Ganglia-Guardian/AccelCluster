@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -5,7 +7,8 @@ from accelcluster.results import COLUMNS, detail_table, group_labels, library_ta
 
 
 class _DS:
-    def __init__(self):
+    def __init__(self, out):
+        self.out = out
         n = 8
         self.windows = pd.DataFrame({
             "window": np.arange(n),
@@ -20,8 +23,12 @@ class _DS:
         return part_id[:9]
 
 
-def test_detail_table_keeps_the_matlab_columns_first_and_maps_groups():
-    ds = _DS()
+def test_detail_table_keeps_the_matlab_columns_first_and_maps_groups(tmp_path):
+    ds = _DS(tmp_path)
+    ds.windows.to_parquet(tmp_path / "windows.parquet")
+    parts = ds.windows.groupby(["part_id", "recording"]).size().reset_index()
+    (tmp_path / "decode.manifest.json").write_text(json.dumps(
+        {"parts": [{**p, "start": "2025-06-10T10:00:00"} for p in parts[["part_id", "recording"]].to_dict("records")]}))
     fine = np.array([1, 1, 2, 2, 3, 3, 3, 1])
     levels = {"labels": fine, "graphs": {"kinematic": {2: np.array([0, 0, 1])}, "transition": {2: np.array([1, 0, 0])}}}
     kin = group_labels(levels, "kinematic", 2, 8)

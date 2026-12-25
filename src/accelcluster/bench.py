@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .dataset import Dataset
+from .dataset import open_dataset
 from .evaluate import agreement, evaluate, grid, paired_bootstrap, sensitivity
 from .methods import make_method
 
@@ -127,7 +127,7 @@ def load_frames(path: Path) -> dict[str, np.ndarray]:
 
 
 def run(out: Path, cfg: dict, reference: str | None = None) -> dict:
-    ds = Dataset(out)
+    ds = open_dataset(out)
     seed = cfg.get("seed", 0)
     m = make_method(cfg)
     t0 = time.perf_counter()
@@ -220,7 +220,7 @@ def compare_main(argv: list[str] | None = None) -> None:
     p.add_argument("tags", nargs="*", help="default: every run in <out>/clusters")
     p.add_argument("--n-perm", type=int, default=0, help="permutation-null draws (slow; 0 = skip)")
     a = p.parse_args(argv)
-    ds = Dataset(a.out)
+    ds = open_dataset(a.out)
     tags = a.tags or sorted(d.name for d in (a.out / "clusters").iterdir() if (d / "frame_labels.parquet").exists())
     sens = {}
     for t in [a.reference, *[t for t in tags if t != a.reference]]:

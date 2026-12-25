@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from accelcluster.dataset import Dataset, session_time
+
 PRIMARY_S = 1800.0  # minutes 0-30
 MIN_COVERAGE = 0.9  # of the primary window's possible windows
 STRETCH_S = 300.0  # fitting stretch per session (two 150 s blocks for the split halves)
@@ -41,11 +43,14 @@ def session_windows(mdir: Path) -> pd.DataFrame:
     """Windows of one animal with ``tis`` (seconds since the start of their session) and the session's step."""
     dec = json.loads((mdir / "decode.manifest.json").read_text())
     start = {p["part_id"]: pd.Timestamp(p["start"]) for p in dec["parts"]}
-    w = pd.read_parquet(mdir / "windows.parquet", columns=["window", "part_id", "recording", "t_start"])
+    first: dict[str, pd.Timestamp] = {}
+    for p in dec["parts"]:
+        first[p["recording"]] = min(first.get(p["recording"], start[p["part_id"]]), start[p["part_id"]])
+    ds = Dataset(mdir)
+    w = ds.windows[["window", "part_id", "recording", "t_start"]].copy()
     w["part_start"] = w["part_id"].map(start)
-    w["session_start"] = w.groupby("recording")["part_start"].transform("min")
-    t0 = w.groupby("part_id")["t_start"].transform("min")
-    w["tis"] = (w["part_start"] - w["session_start"]).dt.total_seconds() + (w["t_start"] - t0)
+    w["session_start"] = w["recording"].map(first)
+    w["tis"] = session_time(ds)
     return w
 
 

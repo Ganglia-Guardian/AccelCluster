@@ -53,9 +53,12 @@ acc xyz, gyro xyz, mag xyz, counter mod 128), 36/37 camera pulses, 35 DI/analog,
 | 4 | `ac-windows` | drops lossy and board-off windows; scaling (±4 g, ±1000 dps), 7-pt median, 1st-order 0.5 Hz Butterworth HP, 4 features (`processData`, `findFeaturesWireless3DArena` + variants), computed in one pass so no 200 Hz intermediates are stored; 60-sample windows → 30-bin histogram vectors (`hardHistNew` thresholds: 11/11/6/2 bins); windows never span parts | `runBuildMatrix` option 2 |
 | 5 | `ac-cluster` | fit exemplar library + assign every window (see Clustering) | `runDistanceSim`, `apclusterSparse`, `runClusterLibrary` |
 | 6 | `ac-results` | `cluster_detail_results.csv` (part, Harp time, video frame via register-37 pulses), library, cluster×cluster similarity, QC report | `runTimestampClusterPairing`, `Cluster2MotionJT2`, `FrameLossPulseTimeJT` |
-| 7 | `ac-clips` (optional) | per-cluster videos | existing `clusterclips_src` |
+| 7 | `ac-clips` (optional) | one video per cluster or group: random bouts spread over parts, from the tracking crops | new (`clusterclips_src` reads the MATLAB-era folders) |
 
-`ac-run` chains all stages for local use.
+`ac-kinematics` (after 4) writes model-free posture and movement per window; `vertical.py` reads it.
+
+`ac-run` chains all stages for one animal or a cohort (`--cohort`), fits a model or applies a frozen one, and skips stages
+whose inputs, settings and code are unchanged (`run.json`).
 
 ## Clustering
 

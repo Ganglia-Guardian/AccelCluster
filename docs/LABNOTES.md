@@ -811,3 +811,15 @@ the board map and this video they are nose *up*. The conclusion (board on the he
 
 Not adopted: changing the primary readout is the user's decision, for the analysis-design step. Suggestion: nose_up_time
 as the primary readout, model-free, the same definition in both cohorts.
+
+## Pipeline completed: ac-clips, ac-run (2026-12-25)
+
+Checks: (1) mini5 from raw to results and clips in 22 s; histograms, windows and HMM K24 labels identical to November's
+(ARI 1.0); a second run skips everything (2 s). (2) Frozen design-A model on all of 042425_1lc (1,005,262 windows,
+board-off windows dropped): states, kinematic and transition groups equal to `mitopark/analysis-A` in every window.
+(3) `tests/test_pipeline.py`: synthetic raw recordings, two animals, one session with the board off.
+
+Fixed on the way: `ac-cluster` accepts a cohort; a part with no windows left no longer breaks labelling; a repeated
+`ac-decode` keeps its sample counts and redoes a log whose size changed; time in session counts from the part's first
+sample instead of its first kept window (≤ 2.1 s in included MitoPark sessions; 2 drug sessions were off by 135 and 212 s);
+`ac-results --model` maps groups by model state, so a frozen model's groups work on new animals.

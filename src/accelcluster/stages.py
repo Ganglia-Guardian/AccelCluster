@@ -47,11 +47,15 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
     parts = discover(data_root, excluded=duplicates)
     t0 = time.perf_counter()
     info: dict = {"data_root": str(data_root), "parts": [], "excluded_parts": list(duplicates)}
+    f = out / "decode.manifest.json"  # counts of parts decoded earlier; without them a part is decoded again
+    previous = {p["part_id"]: p for p in json.loads(f.read_text())["parts"] if "n_motion" in p} if f.exists() else {}
     kept = []
     for part in parts:
         dst = out / "decoded" / part.part_id
-        if (dst / "motion.parquet").exists() and not force:
-            info["parts"].append({**part.to_json(), "skipped": True})
+        size = part.harp_bin.stat().st_size
+        old = previous.get(part.part_id)
+        if (dst / "motion.parquet").exists() and not force and old and old.get("harp_bytes", size) == size:
+            info["parts"].append({**old, **part.to_json(), "harp_bytes": size, "skipped": True})
             kept.append(part)
             continue
         regs = harp.decode_file(part.harp_bin)
@@ -79,6 +83,7 @@ def run_decode(data_root: Path, out: Path, *, force: bool = False) -> list[Part]
         info["parts"].append(
             {
                 **part.to_json(),
+                "harp_bytes": size,
                 "n_motion": len(mdf),
                 "n_cam_pulses": 0 if cam is None else len(cam.timestamp),
                 "registers": {f"{k[0]}:{k[1]}": len(v.timestamp) for k, v in regs.items()},
@@ -190,7 +195,7 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
 
     t0 = time.perf_counter()
     dec = json.loads((out / "decode.manifest.json").read_text())
-    metas, feats, cms, conns, offs = [], [], [], [], []
+    metas, feats, cms, conns, offs, firsts = [], [], [], [], [], []
     events = _sensor_off_events(out) if drop_sensor_off else {}
     for p in dec["parts"]:
         d = out / "decoded" / p["part_id"]
@@ -209,6 +214,7 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
             feats.append(features_mod.features(cm.raw, popt, rot))
         ts, te = cm.t[cm.window_start], cm.t[cm.window_start + features_mod.WIN - 1]
         offs.append(windows_off(ts, te, float(m["t"].iloc[0]), events.get(p["part_id"], [])))
+        firsts.append(float(m["t"].iloc[0]))
         cms.append((cm.t, cm.window_start))  # keep timing only, not the raw signal
     if opt.feature_set in ("world", "rhythm"):
         names = list(features_mod.WORLD_NAMES if opt.feature_set == "world" else features_mod.RHYTHM_NAMES)
@@ -224,7 +230,7 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
         edges, log_flags = list(features_mod.HARD_EDGES), features_mod.LOG_FEATURE
     bin_counts = [len(e) + 1 for e in edges]
     hists = []
-    for p, f, (t, ws), conn in zip(dec["parts"], feats, cms, conns, strict=True):
+    for p, f, (t, ws), conn, t_first in zip(dec["parts"], feats, cms, conns, firsts, strict=True):
         d = out / "decoded" / p["part_id"]
         hists.append(features_mod.window_histograms(f, ws, edges_list=edges, log_feature=log_flags))
         ts = t[ws]
@@ -235,7 +241,7 @@ def run_windows(out: Path, opt: features_mod.ProcessingOptions, edges_file: Path
         centroid = p.get("centroid")
         metas.append(pd.DataFrame({
             "part_id": p["part_id"], "recording": p["recording"], "t_start": ts, "t_end": te,
-            "frame_start": np.maximum(f0, 0), "frame_end": f1, "connection": conn,
+            "part_s": ts - t_first, "frame_start": np.maximum(f0, 0), "frame_end": f1, "connection": conn,
             "centroid_speed": _centroid_speed(Path(centroid) if centroid and centroid != "None" else None, f0, f1),
         }))
     meta = pd.concat(metas, ignore_index=True)

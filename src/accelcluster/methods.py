@@ -143,7 +143,8 @@ class HMMWindows(Method):
 
     def _lengths(self, ds: Dataset) -> list[int]:
         pid = ds.windows["part_id"].to_numpy()
-        return [int((pid == p.part_id).sum()) for p in ds.parts]
+        n = [int((pid == p.part_id).sum()) for p in ds.parts]
+        return [k for k in n if k]  # a part can lose every window (data loss, board off)
 
     def fit(self, ds: Dataset, seed: int = 0) -> None:
         from hmmlearn.hmm import GaussianHMM

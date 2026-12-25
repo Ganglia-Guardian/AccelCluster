@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .dataset import CohortDataset, Dataset, arena_of, open_dataset
+from .dataset import CohortDataset, Dataset, arena_of, open_dataset, session_time
 from .features import WIN
 
 COLUMNS = ["ClusterIdx", "Timestamp", "Folder_Name", "part_id", "recording", "mouse", "arena", "window", "t_start",
@@ -52,9 +52,20 @@ def group_labels(levels: dict, graph: str, n: int, n_windows: int) -> np.ndarray
     return out
 
 
+def state_groups(levels: dict, graph: str, n: int, states: np.ndarray, K: int) -> np.ndarray:
+    """Group (1..n) of every window from its model state: for labels by the model the levels were made from, on any
+    data (e.g. a frozen model on new animals)."""
+    parts = levels["graphs"][graph]
+    if n not in parts:
+        raise ValueError(f"no {graph} level with {n} groups; available: {sorted(parts)}")
+    g = np.asarray(parts[n])
+    if len(g) != K:
+        raise ValueError(f"the levels file groups {len(g)} states, the model has {K}")
+    return np.where(states > 0, g[np.maximum(states, 1) - 1] + 1, 0)
+
+
 def detail_table(ds: Dataset, fine: np.ndarray, kin: np.ndarray | None, trans: np.ndarray | None) -> pd.DataFrame:
     w = ds.windows
-    t0 = w.groupby("recording")["t_start"].transform("min").to_numpy()
     mouse = w["mouse"].to_numpy() if "mouse" in w else np.array([ds.mouse_of(p) for p in w["part_id"]])
     df = pd.DataFrame({
         "ClusterIdx": fine, "Timestamp": w["t_start"].to_numpy(), "Folder_Name": w["part_id"].to_numpy(),
@@ -62,7 +73,7 @@ def detail_table(ds: Dataset, fine: np.ndarray, kin: np.ndarray | None, trans: n
         "arena": [arena_of(r) for r in w["recording"]], "window": w["window"].to_numpy(),
         "t_start": w["t_start"].to_numpy(), "t_end": w["t_end"].to_numpy(),
         "frame_start": w["frame_start"].to_numpy(), "frame_end": w["frame_end"].to_numpy(),
-        "time_in_session_min": (w["t_start"].to_numpy() - t0) / 60.0, "centroid_speed": w["centroid_speed"].to_numpy(),
+        "time_in_session_min": session_time(ds) / 60.0, "centroid_speed": w["centroid_speed"].to_numpy(),
         "kinematic_group": kin if kin is not None else 0, "transition_group": trans if trans is not None else 0})
     return df[COLUMNS]
 
@@ -92,14 +103,53 @@ def qc_report(ds: Dataset, df: pd.DataFrame) -> dict:
         dec = json.loads((m.out / "decode.manifest.json").read_text())
         out["excluded_parts"] += [{"part_id": e.get("part_id", e.get("harp_bin")), "reason": e["reason"]}
                                   for e in dec.get("excluded_parts", [])]
+        wm = json.loads((m.out / "windows.manifest.json").read_text())
+        off = wm.get("sensor_off_windows", {})
+        prefix = f"{m.out.name}/" if isinstance(ds, CohortDataset) and ds.prefixed else ""
         for p in dec["parts"]:
-            n_kept = int((df["part_id"] == p["part_id"]).sum())
+            n_kept = int((df["part_id"] == prefix + p["part_id"]).sum())
+            n_off = int(off.get(p["part_id"], 0))
             n_motion = p.get("n_motion")
             possible = n_motion // WIN if n_motion else None
-            out["parts"].append({"part_id": p["part_id"], "motion_samples": n_motion, "windows_kept": n_kept,
-                                 "windows_dropped": None if possible is None else max(possible - n_kept, 0),
+            out["parts"].append({"part_id": prefix + p["part_id"], "motion_samples": n_motion, "windows_kept": n_kept,
+                                 "windows_dropped": None if possible is None else max(possible - n_kept - n_off, 0),
+                                 "windows_board_off": n_off,
                                  "camera_pulses": p.get("n_cam_pulses")})
     return out
+
+
+def write_results(out: Path, name: str, *, model: Path | None = None, labels: Path | None = None,
+                  levels: Path | None = None, kinematic: int | None = None, transition: int | None = None) -> Path:
+    """The stage as a function; exactly one of ``model`` / ``labels``. Returns the results directory."""
+    ds = open_dataset(out)
+    lev = pickle.loads(levels.read_bytes()) if levels else None
+    want = {"kinematic": kinematic, "transition": transition}
+    groups: dict[str, np.ndarray | None] = {"kinematic": None, "transition": None}
+    if model:
+        m = pickle.loads(model.read_bytes())
+        fine = np.asarray(m.window_labels(ds))
+        for g, n in want.items():
+            if lev and n:
+                groups[g] = state_groups(lev, g, n, fine, int(m.info["K"]))
+    elif labels:
+        fine = np.load(labels)
+        for g, n in want.items():
+            if lev and n:
+                groups[g] = group_labels(lev, g, n, len(fine))
+    else:
+        raise ValueError("give a model or labels")
+    if len(fine) != len(ds.windows):
+        raise SystemExit(f"{len(fine)} labels for {len(ds.windows)} windows")
+    df = detail_table(ds, fine, groups["kinematic"], groups["transition"])
+    d = out / "results" / name
+    d.mkdir(parents=True, exist_ok=True)
+    df.to_csv(d / "cluster_detail_results.csv", index=False)
+    library_table(df).to_csv(d / "cluster_library.csv", index=False)
+    meta = {"source": str(model or labels), "levels": str(levels) if levels else None,
+            "kinematic_groups": kinematic, "transition_groups": transition, **qc_report(ds, df)}
+    (d / "qc_report.json").write_text(json.dumps(meta, indent=1))
+    print(f"{len(df)} windows, {df['ClusterIdx'].nunique()} states -> {d}")
+    return d
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -113,19 +163,5 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--kinematic", type=int, help="number of kinematic groups (from --levels)")
     p.add_argument("--transition", type=int, help="number of transition groups (from --levels)")
     a = p.parse_args(argv)
-    ds = open_dataset(a.out)
-    fine = np.load(a.labels) if a.labels else pickle.loads(a.model.read_bytes()).window_labels(ds)
-    if len(fine) != len(ds.windows):
-        raise SystemExit(f"{len(fine)} labels for {len(ds.windows)} windows")
-    levels = pickle.loads(a.levels.read_bytes()) if a.levels else None
-    kin = group_labels(levels, "kinematic", a.kinematic, len(fine)) if levels and a.kinematic else None
-    trans = group_labels(levels, "transition", a.transition, len(fine)) if levels and a.transition else None
-    df = detail_table(ds, np.asarray(fine), kin, trans)
-    d = a.out / "results" / a.name
-    d.mkdir(parents=True, exist_ok=True)
-    df.to_csv(d / "cluster_detail_results.csv", index=False)
-    library_table(df).to_csv(d / "cluster_library.csv", index=False)
-    meta = {"source": str(a.model or a.labels), "levels": str(a.levels) if a.levels else None,
-            "kinematic_groups": a.kinematic, "transition_groups": a.transition, **qc_report(ds, df)}
-    (d / "qc_report.json").write_text(json.dumps(meta, indent=1))
-    print(f"{len(df)} windows, {df['ClusterIdx'].nunique()} states -> {d}")
+    write_results(a.out, a.name, model=a.model, labels=a.labels, levels=a.levels, kinematic=a.kinematic,
+                  transition=a.transition)

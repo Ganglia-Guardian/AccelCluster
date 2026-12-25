@@ -114,12 +114,32 @@ class Dataset:
         for p in self.parts:
             m = (w["part_id"] == p.part_id).to_numpy()
             ts, te, lab = w["t_start"].to_numpy()[m], w["t_end"].to_numpy()[m], window_labels[m]
+            fl = np.zeros(len(p.frame_t), dtype=np.int64)
+            if not len(ts):  # every window dropped (data loss, board off)
+                out[p.part_id] = fl
+                continue
             i = np.searchsorted(ts, p.frame_t, side="right") - 1
             ok = (i >= 0) & (p.frame_t <= te[np.clip(i, 0, None)] + 1 / 200)  # within window (one sample of slack)
-            fl = np.zeros(len(p.frame_t), dtype=np.int64)
             fl[ok] = lab[i[ok]]
             out[p.part_id] = fl
         return out
+
+
+def session_time(ds: Dataset) -> np.ndarray:
+    """Seconds since the start of each window's session (recording): the parts' start times (Harp file names) plus the
+    time since the part's first sample (``part_s``; outputs before 2026-12-25 don't have it: since the part's first
+    window, which is off when the start of a part was dropped). Rows aligned with ``ds.windows``."""
+    members = ds.members if isinstance(ds, CohortDataset) else [ds]
+    out = []
+    for d in members:
+        dec = json.loads((d.out / "decode.manifest.json").read_text())
+        start = {p["part_id"]: pd.Timestamp(p["start"]) for p in dec["parts"]}
+        parts = pd.DataFrame(dec["parts"])  # the session starts with its first part, also if that has no windows
+        s0 = pd.to_datetime(parts["start"]).groupby(parts["recording"]).min()
+        w = pd.read_parquet(d.out / "windows.parquet")
+        within = w["part_s"] if "part_s" in w else w["t_start"] - w.groupby("part_id")["t_start"].transform("min")
+        out.append(((w["part_id"].map(start) - w["recording"].map(s0)).dt.total_seconds() + within).to_numpy())
+    return np.concatenate(out)
 
 
 def open_dataset(path: Path | str) -> Dataset:

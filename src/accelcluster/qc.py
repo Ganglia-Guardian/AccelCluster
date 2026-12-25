@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .dataset import CohortDataset, Dataset, open_dataset
+from .dataset import CohortDataset, Dataset, open_dataset, session_time
 
 # Flag rule (2026-11-19, MitoPark minutes 0-30, pooled imuoff-B model): included non-drug sessions with known or
 # suspected problems scored 0.14-1.0, every other included session <= 0.07. A single minute >= 0.5 happens in normal
@@ -33,22 +33,6 @@ FLAG_SHARE = 0.10  # session share of low windows
 FLAG_MINUTE = 0.5  # a minute is flagged when at least half its windows are low ...
 FLAG_RUN = 3  # ... and the session is flagged when at least this many consecutive minutes are
 MIN_MINUTE_WINDOWS = 100  # of 200 in a full minute
-
-
-def session_time(ds: Dataset) -> np.ndarray:
-    """Seconds since the start of each window's session (recording), from the parts' start times in the decode
-    manifest plus the time within the part. Rows aligned with ``ds.windows``."""
-    members = ds.members if isinstance(ds, CohortDataset) else [ds]
-    out = []
-    for d in members:
-        dec = json.loads((d.out / "decode.manifest.json").read_text())
-        start = {p["part_id"]: pd.Timestamp(p["start"]) for p in dec["parts"]}
-        w = pd.read_parquet(d.out / "windows.parquet", columns=["part_id", "recording", "t_start"])
-        ps = w["part_id"].map(start)
-        s0 = ps.groupby(w["recording"]).transform("min")
-        t0 = w.groupby("part_id")["t_start"].transform("min")
-        out.append(((ps - s0).dt.total_seconds() + (w["t_start"] - t0)).to_numpy())
-    return np.concatenate(out)
 
 
 def _keys(w: pd.DataFrame) -> pd.MultiIndex:
