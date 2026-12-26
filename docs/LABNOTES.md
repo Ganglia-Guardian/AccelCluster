@@ -869,3 +869,38 @@ accelerometer broadly tracks the body. Changes in `vertical.py`: `pitched_up_tim
 
 Wording: "pitched up / pitched down", "vertical posture", with "measured at the head" in the methods. Precedent:
 LITERATURE §7. Not adopted as primary readout: that is the analysis-design step.
+
+## Where the tilt drift comes from; unsupervised levelling (2026-12-25 night, genotype-blind)
+
+User: normalisation and cutoffs must be unsupervised and explainable from the data (no reference posture, no tuning on
+video); the connector is cemented, so tilt shouldn't shift within an animal. **The readout is on hold until the paper
+outline.** The flat-floor walking level and the 45° cutoff of the section above are therefore not to be used (`vertical.py`
+still has them). The video there was a check only: neither was fitted to it.
+
+430 sessions, 13 animals, all windows (10.3 M). Scripts: work folder `ac-out/drift-dev/`. Tilt = angle of gravity in the
+board's sagittal plane.
+
+| possible source | test | result |
+|---|---|---|
+| accelerometer zero offset | sphere fit per session on quiet windows | offsets ≤ 0.06 g; correcting them leaves the between-session spread (3D: 8.1 → 7.9°) |
+| board rotating on the skull | board-to-snout angle in side views, blind, 3 animals | 2 pairs in which the gyro method claimed 40° and 33°: video +4° [−3, 11] and +2° [−7, 10] (adjusted for tilt) |
+| behaviour or posture within a session | first vs last quarter, board untouched | median change 10.9°, as large as between sessions (SD ~10°) |
+| rest vs movement mix | tilt re-weighted to the same movement levels | spread 10.3 → 9.1°, trend unchanged: not the mix |
+| **shape of the change over weeks** | start-to-end change per quantile | **10th percentile 6°, median 13°, 90th percentile 30°; the 90th moves the same way in 13 of 13 animals** |
+
+- **Reading: the drift is behaviour, mainly how much and how far the animals pitch up.** A rotated board shifts every
+  quantile equally. The cemented mount holds to about ±10° (the video's resolution) where tested. Shared by all animals, so
+  age or habituation to the arena are candidates, not separable here. Direction left out on purpose (blinding).
+- **So don't correct drift within an animal.** Levelling per session or week would remove the behaviour of interest.
+- **Per-session gyro alignment failed.** Idea: at a given tilt, the gyro covariance axes turn with the board but not with
+  posture. It recovers injected rotations (±1°) and ignores simulated posture shifts, but on real sessions it claimed
+  rotations the video doesn't show. Behaviour changes the axes too.
+- **One rotation per animal, unsupervised candidates:** median tilt of all its windows, or the same gyro alignment between
+  animals (r = 0.94 with each other; gyro halves from different sessions agree within 5°). Not decided. The gyro version
+  shares the weakness above and has no between-animal video check.
+- **No cutoff exists in the data.** Levelled tilt has one peak and a long upward shoulder, no valley (3D and flat, still and
+  moving). Any "pitched up" line is a convention. Mixtures prefer 4 components by held-out likelihood, no clean split.
+- **Way around both:** within-animal trends in the mean or a quantile of tilt need no cutoff, and a fixed board angle
+  cancels out of them.
+- Limits: video covers 3 animals and 7 sessions, angles estimated by eye by one rater (SD 9–16° per frame); one of these
+  sessions had only 2 frames (119° against 137° and 142° in the same animal) and is not interpreted.

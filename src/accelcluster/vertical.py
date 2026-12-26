@@ -1,5 +1,8 @@
 """Vertical behaviour of a session without a clustering model: up, down, and vertical movement.
 
+ON HOLD (2026-12-25): the walking reference and the fixed ``PITCH_DEG`` are conventions, not derived from the data; not to be
+used for results (LABNOTES, "Where the tilt drift comes from").
+
 Input: per-window kinematics (``ac-kinematics``). Two kinds of vertical behaviour, and their union:
 
 **Pitch** (rearing, climbing, peering down, heading downhill): angle of the long axis above horizontal, from gravity
