@@ -78,3 +78,12 @@ Neighbour steps: hexagon row offset not checked, but both possible offsets agree
 - Documents found (copies in `data/paper1-docs/`): TBA effort-class note v2, combined manuscript package 04-27, arena proposal v56,
   Paper 2 plan. Not found: Manuscript Preparation Plan v7, Sequencing SOP v2/v3, "3D arena design and experimental details".
 - Later: a person to name motifs from blinded clips.
+
+## Recording history of the mice (checked 2026-12-31)
+- Dates: folder dates, Harp file names and file times agree (2 folder names are off by 1-2 days). No other recordings of these
+  mice on X:, Y:, Z: or D: (Harp inventory).
+- Colony tracker of 2025-02-24 and spring-2025 weight sheet (copies in `data/paper1-docs/`): birth dates, sex per cage and implant for most mice.
+  Wildtypes from several lines (WTxWT, Tfam, DAT-Cre, Shank3B, A2A/D2). Unclear: sex of 011725_7/_8 (born-female column, counted as
+  male); 011625_4/5/6 and 011725_9 have two possible birth dates; 022825_22 isn't listed.
+- A 2024 booking sheet plans the reverse order (high, mid, low, restricted, flat) for another ten mice, Aug-Oct 2024. Mice are filled in only
+  for high. Of that group only scattered July-August 2024 recordings were found, not a usable set.
