@@ -2,7 +2,7 @@
 
 Outline: "Terrain Geometry Organizes Volumetric Action Space and Behavioral Sequences in Mice" (rev. 2026-06-18, from the
 user). Wildtype mice, five arenas, one shared motif dictionary. Disease is excluded, so MitoPark is not in this paper.
-Nothing here is approved yet; no flat-vs-3D result has been computed for it.
+Design accepted as a starting point on 2026-12-31; the frozen rules are in SPEC "Paper 1 protocol".
 
 ## Data (inventory 2026-11-17)
 About 4 h per mouse per arena, one recording folder per arena and round, Harp IMU 200 Hz.
@@ -15,7 +15,7 @@ About 4 h per mouse per arena, one recording folder per arena and round, Harp IM
 
 - Folders misspelled `restriced_arena` (011625_2, 012125_14, round 2) are the restricted arena.
 - Tracker marks 011625_4 round-2 open "Bad data?". Round-1 lacks: open for 4 mice, restricted for 021125_21.
-- Assumed, to confirm: `restricted` = small open field, `open` = large open field.
+- `restricted` = small open field (40 x 40 cm), `open` = large open field (1.5 x 1.5 m), confirmed by the user.
 - Decoded with legacy features: `ac-out/wt1c`, `ac-out/wt2`. No five-arena dictionary for the paper exists yet.
 
 ## Main risk: arena order is fixed
@@ -55,23 +55,26 @@ Neighbour steps: hexagon row offset not checked, but both possible offsets agree
 ## By figure
 | Fig | Have | Missing |
 |---|---|---|
-| 1 | as-built L/M/H models, metrics, arena drawings on X: | flat arena sizes, order rationale, radial slope |
+| 1 | as-built L/M/H models, metrics, flat arena sizes, arena drawings on X: | order rationale, radial slope |
 | 2 | pipeline, HMM dictionary method, clip export | five-arena fit, TBA per bout, human names for motifs |
 | 3-4 | occupancy per state | enrichment, classes, area control, trend: code to write |
 | 5-6 | transition groups, entropy rate | matrices per mouse, order null, JSD, centrality: code to write |
 | 7 | overhead tracking, height maps | video-to-height-map registration, zones, motif names |
 
 ## Proposed order
-1. Freeze the answers below and the rules above in SPEC before looking at any flat-vs-3D result.
+1. Freeze the rules in SPEC before looking at any flat-vs-3D result (done 2026-12-31).
 2. QC and matched time windows for both rounds; fit one dictionary across all five arenas.
 3. Freeze terrain and effort classes on round 1; test on round 2 (Fig 3-4), including the order check.
 4. Sequence statistics with the order null (Fig 5), network (Fig 6), then streams on the height map (Fig 7).
 
-## Needed from the lab
-1. Is `restricted` the small open field? Dimensions and wall heights of both flat arenas.
-2. Why the order was fixed; any counterbalanced or repeated-arena wildtype recordings.
-3. Rounds: proposal is round 1 to define classes, round 2 to test.
-4. Dictionary: HMM (proposed; more reproducible, DEV-003) or the outline's stitched affinity propagation as primary.
-5. Files named in the outline: Manuscript Preparation Plan v7, Sequencing SOP v2/v3, arena design and experimental details.
-6. Mouse table: sex, birth date, strain, housing and light cycle, exclusions; what is wrong with 011625_4 open.
-7. Later: a person to name motifs from blinded clips.
+## Answers and open items (2026-12-31)
+- `restricted` = small open field, 40 x 40 cm; large open field 1.5 x 1.5 m (area ratio 14). Wall height not needed.
+- Design accepted for now: round 1 defines, round 2 tests; HMM dictionary. Rules: SPEC "Paper 1 protocol".
+- Mouse table (sex, birth date, strain, housing, exclusions): the user will find it. Not needed to fit or test; needed for Methods
+  and a sex check. The arena proposal (v56) describes C57BL/6J, both sexes, from ~8 weeks, but as a plan, not a record of these mice.
+- 011625_4 round-2 open: the board was off from minute 7.6 of the last 1 h part (folder "only 8mins with accelerometer ON"). The 3 h
+  part recorded first that day is normal, so the first hour is usable.
+- Still open: why the arena order was fixed; any recordings in another order.
+- Documents found (copies in `data/paper1-docs/`): TBA effort-class note v2, combined manuscript package 04-27, arena proposal v56,
+  Paper 2 plan. Not found: Manuscript Preparation Plan v7, Sequencing SOP v2/v3, "3D arena design and experimental details".
+- Later: a person to name motifs from blinded clips.

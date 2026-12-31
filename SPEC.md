@@ -261,3 +261,35 @@ decides whether the session stays. Folder names are not used. Effect on the 433 
 (042425_2lc week 14 open, 021626_2_mitop week 8 3D, 030926_f4 week 13 3D at 87% coverage); the coverage of the other
 430 is unchanged. Windows dropped for this reason don't count towards the > 10% data-loss rule. The vocabularies of
 the first run were fitted with these sessions; they need a refit before the statistics.
+
+## Paper 1 protocol: five arenas, wildtype (2026-12-31, written before any flat-vs-3D result)
+
+Design accepted by the user on 2026-12-31 as a starting point ("let's start with your design for now"; HMM dictionary). Outline and
+reasons: `docs/PAPER1-PLAN.md`. Arenas: small open field (`restricted`, 40 x 40 cm), large open field (`open`, 1.5 x 1.5 m), low,
+medium and high 3D. Round 1 (`wildtype_031325`) defines everything; round 2 (`wildtype_062425`) tests. Most mice are in both rounds,
+so round 2 is independent data, not independent animals.
+
+1. **Sessions** (`scripts/paper1_sets.py`). Session = recording. Board-off periods are dropped (`sensor_off.py`). Excluded: > 10% of
+   windows lost, no camera pulses, board lateral axis not y, first hour < 90% covered, later repeats of the same arena. Mice need all
+   five arenas in a round to be used in that round.
+2. **Time window.** Primary: minutes 0-60 of the session, the same in every arena (rest grows over a session). Secondary: 0-30.
+3. **Dictionary.** Fitted on round 1: six random 5-min stretches of the first hour per mouse x arena (equal time; seed 20261231), each
+   giving one 150 s block to each split half. K in {16, 24, 32, 48, 64, 80, 96} x seeds 0-2, `hmm_windows` kappa 100, 2 inits; K*,
+   levels and vocabulary by "Resolution selection". Frozen, then labels every window of both rounds.
+   **Motifs** = kinematic groups at n* (primary); vocabulary states (J >= 0.6) are the fine-scale support. Bout = consecutive windows
+   of one motif within a part.
+4. **Terrain class** (round 1). Per mouse, occupancy in 3D (mean of three arenas) and flat (mean of two); log2 enrichment with
+   a pseudocount of one window per session (the smallest amount that can be observed), not 1e-6. Two-sided exact sign-flip test over
+   mice, Benjamini-Hochberg q 0.05 over motifs. Significantly enriched = volumetric; depleted = planar; otherwise shared. The cut is
+   therefore what chance across mice would give, not a chosen fold change; fold changes are reported.
+5. **Effort class** (round 1). TBA = dynamic acceleration magnitude, gravity removed (`sqrt(av2 + ah2)` per 0.3 s window); bout median,
+   then motif median over pooled bouts; tertiles of the motif ranking. Checked: rank stability across mice, overlap with terrain class
+   (Cramer's V). Descents are flagged, not moved.
+6. **Primary test** (round 2). Share of time in volumetric motifs, one value per mouse: 3D mean minus flat mean.
+   **Area control:** (3D mean - large flat) minus (large flat - small flat); > 0 means terrain adds more than area does.
+   Exact two-sided sign-flip over mice. Secondary, BH over the family: high-effort share, low -> medium -> high slope of both shares.
+7. **Order check.** All mice had the arenas in the order small, large, low, medium, high, in both rounds. If order (age, experience)
+   drove the volumetric share, round-2 flat sessions would stay at or above round-1 high 3D; if terrain does, they fall back. Reported
+   next to the primary test. The low -> medium -> high trend can't be separated from order and is worded as an association.
+8. **Sequence statistics (Fig 5-6)** get their own amendment before they are run: a null that keeps each session's motif
+   frequencies and shuffles bout order, matched bout counts, and the within-arena split-half JSD as the floor.
