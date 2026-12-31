@@ -8,6 +8,8 @@
 #   /mnt/nas_<d>  = each drive letter in $AC_NAS (default "x y z"; empty = none), READ-ONLY.
 #                   Refuses to run if any of them is not mounted read-only (see env/wsl-setup.sh).
 # Env: AC_IMAGE (default accelcluster:dev); AC_GPU=1 adds --gpus all.
+#      AC_CPUS (default 16) and AC_MEM (default 64g) cap EACH container: this PC is shared. Raise them only when it is free,
+#      and set the number of workers to match (an HMM worker needs up to ~5.5 GB on the pooled MitoPark set).
 set -euo pipefail
 WORK="$(readlink -f "${AC_WORK:-/work}")"
 SRC="$(readlink -f "$(dirname "$(readlink -f "$0")")/..")"
@@ -22,4 +24,4 @@ for d in ${AC_NAS-x y z}; do
 done
 [ "${AC_GPU:-0}" = 1 ] && args+=(--gpus all)
 [ -t 0 ] && args+=(-t)
-exec docker run --rm -i --shm-size=8g "${args[@]}" -w /work "${AC_IMAGE:-accelcluster:dev}" "$@"
+exec docker run --rm -i --shm-size=8g --cpus="${AC_CPUS:-16}" --memory="${AC_MEM:-64g}" --memory-swap="${AC_MEM:-64g}" "${args[@]}" -w /work "${AC_IMAGE:-accelcluster:dev}" "$@"

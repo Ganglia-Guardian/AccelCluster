@@ -12,8 +12,8 @@ RUN=${RUN:-hmm-vocab}  # not NAME: WSL sets NAME to the host name
 KS=${KS:-96 80 64 48 32 24 16}  # largest first: the longest fits start first
 SEEDS=${SEEDS:-0 1 2}
 CFG=${CFG:-'{"method": "hmm_windows", "kappa": 100, "n_init": 2, "n_iter": 500}'}
-JOBS_A=${JOBS_A:-10}
-JOBS_B=${JOBS_B:-20}
+JOBS_A=${JOBS_A:-4}  # ~3 GB (A) and ~5.5 GB (B) per worker; A and B run at once in two containers: ~55 GB
+JOBS_B=${JOBS_B:-8}
 LEVEL_ARGS=${LEVEL_ARGS:-}  # e.g. "--min-pairs 1" for a smoke test with one half-pair
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$O/$RUN.log.txt"; }
 step() { local name="$1"; shift; log "START $name"; local s; s=$(date +%s)

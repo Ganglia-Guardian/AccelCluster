@@ -66,7 +66,9 @@ def main(argv: list[str] | None = None) -> None:
     for p in sorted((da / "labels").glob("*.parquet")):
         x = pd.read_parquet(p)
         y = pd.read_parquet(db / "labels" / p.name)
-        assert (x["window"].to_numpy() == y["window"].to_numpy()).all()
+        # match by time: runs can differ in which windows exist (board-off data removed), which renumbers them
+        k = x[["recording", "tis"]].merge(y[["recording", "tis"]], validate="one_to_one")
+        x, y = (k.merge(v, on=["recording", "tis"], how="left") for v in (x, y))
         keep = (x["tis"] < 1800) & x["recording"].isin(inc.loc[inc["mouse"] == p.stem, "recording"])
         lab_a.append(x.loc[keep, ["state", "vocab", "kin", "trans", "vertical"]])
         lab_b.append(y.loc[keep, ["state", "vocab", "kin", "trans", "vertical"]])

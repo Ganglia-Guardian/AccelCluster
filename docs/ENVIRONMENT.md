@@ -46,7 +46,7 @@ wsl -d Ubuntu -u root --exec bash /work/AccelCluster/env/acrun.sh \
     ac-decode --data-root /work/data/<mouse> --out /work/ac-out/<name>
 ```
 `stage_data.py` runs natively on Windows (fastest SMB path). Everything else runs through `acrun.sh`. On a Linux host
-without NAS drive letters, set `AC_NAS=""` and `AC_WORK=<work dir>`. `AC_GPU=1` passes the GPU through.
+without NAS drive letters, set `AC_NAS=""` and `AC_WORK=<work dir>`. `AC_GPU=1` passes the GPU through. `AC_CPUS` (16) and `AC_MEM` (64g) cap each container; the PC is shared.
 
 ## I/O (lab PC, full mouse 021125_20: 7 parts, 19 h, 590 MB of raw input)
 | path | decode | windows |

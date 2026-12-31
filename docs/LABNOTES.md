@@ -904,3 +904,22 @@ board's sagittal plane.
   cancels out of them.
 - Limits: video covers 3 animals and 7 sessions, angles estimated by eye by one rater (SD 9–16° per frame); one of these
   sessions had only 2 frames (119° against 137° and 142° in the same animal) and is not interpreted.
+
+## Refit without board-off data: result (2026-12-26; checked 2026-12-31, genotype-blind)
+
+`ac-out/mitopark-boardon/`: 02:00-09:48. Attempt 1 lost one design-B worker to the kernel's out-of-memory killer (07:26; 30
+workers in 110 GB); attempt 2 kept the finished fits and ran the last two. All 84 fits and 26 label files readable; 13 animals,
+10,308,061 windows. Compared with the previous refit (`mitopark-imuoff`; `mitopark_compare_runs.py`, now matching windows by
+time because the removed data renumbers them; output in `compare-imuoff/`):
+
+| | A | B |
+|---|---|---|
+| model (before -> now) | K96 seed 2 -> same | K96 seed 0 -> seed 2 |
+| vocabulary states; vertical states | 41 -> 34; 7 -> 6 | 50 -> 50; 7 -> 9 |
+| session vertical share, Spearman | 0.81 | 0.46 |
+| per-animal slope, r; largest change | 0.87; 1.4 SD | 0.48; 6.3 SD |
+| entropy rate per session, r | 0.97 | 0.95 |
+
+- The models' vertical share still depends on the fit, most in B: not usable as a readout. Entropy rate is stable.
+- One B fit (K96) lost one of its two restarts and hit the iteration cap; it is seed 0, not the chosen seed 2.
+- Containers are now capped (`acrun.sh`: 16 CPUs, 64 GB each; vocabulary workers 4 + 8, ~55 GB together), because the PC is shared.
