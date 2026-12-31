@@ -923,3 +923,29 @@ time because the removed data renumbers them; output in `compare-imuoff/`):
 - The models' vertical share still depends on the fit, most in B: not usable as a readout. Entropy rate is stable.
 - One B fit (K96) lost one of its two restarts and hit the iteration cap; it is seed 0, not the chosen seed 2.
 - Containers are now capped (`acrun.sh`: 16 CPUs, 64 GB each; vocabulary workers 4 + 8, ~55 GB together), because the PC is shared.
+
+## Paper 1: dictionary and first composition result (2026-12-31)
+
+**Dictionary** (`ac-out/paper1/fit/resolution/dict/`, frozen code 5477474; 13:37-16:15, 10 workers, ~7 GB). 42 fits on 8 round-1 mice; 15 hit the
+500-iteration cap, 1 restart replaced. K* 16 (ARI 0.65); kinematic n* 14 (ARI 0.78 +- 0.03), transition n* 3 (0.88). Vocabulary: K96 seed 0,
+37 states, 5 of them mostly one mouse. That model has no 14-group level, so 15 groups are used (nearest).
+
+**Frozen analysis** (code cae3be3, `composition/tests.json`). 8 mice define, 13 test.
+- **Terrain classes: no motif is volumetric or planar**, at either level. The primary test is therefore undefined, not zero.
+- **The rule was underpowered, and this should have been seen before freezing it.** With 8 mice the smallest p is 0.0078, so
+  one motif alone can reach only q = 0.117 (15 motifs) or 0.289 (37). Several motifs would have to be perfect together.
+- High-effort share in round 2: 3D minus flat -0.063 +- 0.013 (12 of 13 mice, q 0.003), against the outline; no graded trend (q 0.32).
+  Not supported without classes, see below: medium-effort share rises by the same amount (+0.058), and the largest rise is in motif 1, whose
+  TBA (0.356 g) is just under the tertile cut (0.364 g).
+
+**Exploratory** (`ac-out/paper1/explore1.py`; not planned. Motif-level checks use round 1 only, so round 2 stays unused for them).
+- Better-powered rule (max-t over motifs, round 1): one depleted motif per level (kin 11, rare; vocab 10), still none enriched.
+- Whole composition differs between 3D and flat in round 1 (12% of time moves between motifs, p 0.023; 37 states: 16%, p 0.008). So terrain
+  changes behaviour, but the change is spread thin over motifs.
+- Acceleration without classes (median TBA, g): small 0.32, large 0.39, low 0.36, medium 0.38, high 0.36 (round 2). Large minus small +0.070
+  (12 of 13, p 0.0005; round 1 +0.086, 7 of 8). 3D minus flat +0.008 (p 0.41; round 1 +0.038, p 0.09). **Arena area moves acceleration;
+  terrain doesn't add to it.** The 3D arenas have the large field's footprint, so large flat is the fair comparison.
+
+**Reading.** Either terrain changes little that a head IMU can see, or these motifs don't separate climbing from walking (cf. arena
+classification 0.28 vs chance 0.2, iteration 4i). A positive control has to decide: find climbing on video (position on the height map),
+then ask whether any motif marks it. No rule changes before that.
