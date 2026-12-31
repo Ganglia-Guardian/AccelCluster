@@ -293,3 +293,12 @@ so round 2 is independent data, not independent animals.
    next to the primary test. The low -> medium -> high trend can't be separated from order and is worded as an association.
 8. **Sequence statistics (Fig 5-6)** get their own amendment before they are run: a null that keeps each session's motif
    frequencies and shuffles bout order, matched bout counts, and the within-arena split-half JSD as the floor.
+
+**Amendment 1 (2026-12-31, before any fit or flat-vs-3D result).** The rules above left 3 complete mice in round 1. Checked on all
+parts (`ac-out/paper1/axes_check.py`), most of the exclusions were false:
+- *Board axes:* the inventory's flag uses one 10-min sample per file, which can fall on a curled-up resting mouse. In all flagged
+  sessions the lateral axis is y during movement in the first hour. New rule: lateral axis = y over the moving windows (gyro-y SD
+  > 5 deg/s) of the first recorded hour.
+- *First hour:* sessions were split into files with gaps of 5-20 min, which counted as missing. New rule: the primary window is
+  the first 60 recorded minutes, at least 90% present, complete within 90 min of the session's start. Fitting stretches come from it.
+Result: 8 mice in round 1, 13 in round 2. With 8 mice the smallest two-sided sign-flip p is 2/256 = 0.008.
