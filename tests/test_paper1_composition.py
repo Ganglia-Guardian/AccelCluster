@@ -15,6 +15,7 @@ from paper1_composition import (  # noqa: E402
     effort_classes,
     sign_flip,
     terrain_classes,
+    time_checks,
 )
 from paper1_composition import (
     tests as run_tests,
@@ -72,3 +73,25 @@ def test_effort_tertiles():
     e = effort_classes(b)
     assert e["effort"].tolist() == ["low", "low", "medium", "medium", "high", "high"]
     assert e.attrs["rank_rho_min"] == pytest.approx(1.0)
+
+
+def test_time_checks_remove_a_pure_age_trend():
+    """Motif 1 rises 0.005 per week whatever the arena: raw contrasts are positive, adjusted ones vanish."""
+    weeks = dict(zip(ARENAS, (0, 2, 4, 6, 8), strict=True))
+    occ, start = {}, {}
+    for r, t0 in (("r1", 0), ("r2", 13)):
+        for m in range(8):
+            for a in ARENAS:
+                w = t0 + weeks[a] + (6 if r == "r2" and m < 3 and a == "3d_high" else 0)
+                x = 0.1 + 0.005 * w
+                occ[r, f"m{m}", a] = pd.Series({1: x, 2: 1 - x})
+                start[r, f"m{m}", a] = pd.Timestamp("2025-01-01") + pd.Timedelta(weeks=w)
+    names = ["round", "mouse", "arena"]
+    o, s = pd.DataFrame(occ).T, pd.Series(start)
+    o.index.names = s.index.names = names
+    cls = pd.DataFrame({"terrain": ["volumetric", "planar"], "effort": ["high", "low"]}, index=[1, 2])
+    r = time_checks(o, cls, s)["volumetric"]
+    assert r["same_mice_unadjusted"]["terrain"]["mean"] > 0.02
+    assert r["adjusted"]["terrain"]["mean"] == pytest.approx(0.0, abs=1e-9)
+    assert r["adjusted"]["graded"]["mean"] == pytest.approx(0.0, abs=1e-9)
+    assert r["graded_short_gap"]["n"] == 5

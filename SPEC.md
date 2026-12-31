@@ -302,3 +302,13 @@ parts (`ac-out/paper1/axes_check.py`), most of the exclusions were false:
 - *First hour:* sessions were split into files with gaps of 5-20 min, which counted as missing. New rule: the primary window is
   the first 60 recorded minutes, at least 90% present, complete within 90 min of the session's start. Fitting stretches come from it.
 Result: 8 mice in round 1, 13 in round 2. With 8 mice the smallest two-sided sign-flip p is 2/256 = 0.008.
+
+**Amendment 2 (2026-12-31, approved by the user, before any flat-vs-3D result).** Every mouse did each arena once per round, in the same
+order. Small open field to high 3D took 6-12 weeks, low to high 2-4 weeks for most mice. Two checks are added and reported next to the
+primary tests, for both shares (`time_checks` in `scripts/paper1_composition.py`):
+- *Same arena, two ages.* Mice with all arenas in both rounds (7): round 2 minus round 1 in the same arena (~13 weeks apart),
+  averaged over the five arenas. The change per week of each mouse is then removed from its round-2 values according to the session dates,
+  and the contrasts are recomputed. Assumes a steady change; can't remove effects that saturate or carry over between arenas. With 7 mice
+  the smallest two-sided p is 2/128 = 0.016, so effect sizes with and without the correction are compared in the same mice.
+- *Graded trend without the August mice.* Five round-2 mice had high 3D only in August (58-61 days after low, the others 20-28; likely
+  a break of the student recorders, not confirmed). The low-to-high slope is repeated without mice whose gap exceeds 42 days.

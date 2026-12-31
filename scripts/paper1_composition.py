@@ -26,6 +26,7 @@ from paper1_sets import ARENAS, FLAT, TERRAIN, WINDOW_S, recorded_time  # noqa: 
 LEVELS = ("kin", "vocab")
 GAP_S = 0.45  # a longer step between windows ends a bout
 WINDOWS_PER_SESSION = WINDOW_S / 0.3
+MAX_GAP_DAYS = 42  # round 2: 8 mice went from low to high in 20-28 days, 5 in 58-61 (high only in August)
 
 
 def sign_flip(x: np.ndarray) -> float:
@@ -121,6 +122,32 @@ def tests(occ: pd.DataFrame, cls: pd.DataFrame, order: list[str]) -> dict:
     return res
 
 
+def time_checks(occ: pd.DataFrame, cls: pd.DataFrame, start: pd.Series) -> dict:
+    """SPEC Paper 1 amendment 2. ``start`` = session start, indexed like ``occ`` (round, mouse, arena).
+
+    repeat: same arena, round 2 minus round 1, per mouse, arena mean. adjusted: round-2 contrasts after removing the
+    mouse's change per week times the time between the arenas. graded_short_gap: the graded slope without mice whose
+    low and high sessions are more than ``MAX_GAP_DAYS`` apart."""
+    days = ((start - start.min()).dt.total_seconds() / 86400).unstack("arena")[list(ARENAS)]
+    gap = (days["3d_high"] - days["3d_low"]).loc["r2"]
+    res: dict = {}
+    for name, col, val in (("volumetric", "terrain", "volumetric"), ("high_effort", "effort", "high")):
+        wide = occ[cls.index[cls[col] == val]].sum(axis=1).unstack("arena")[list(ARENAS)]
+        both = wide.loc["r1"].index.intersection(wide.loc["r2"].index)
+        change = wide.loc["r2"].loc[both] - wide.loc["r1"].loc[both]
+        weeks = (days.loc["r2"].loc[both] - days.loc["r1"].loc[both]) / 7
+        rate = change.mean(axis=1) / weeks.mean(axis=1)
+        d2 = days.loc["r2"].loc[both]
+        adj = wide.loc["r2"].loc[both] - d2.sub(d2.mean(axis=1), axis=0).mul(rate, axis=0) / 7
+        raw = contrasts(wide.loc["r2"].loc[both])
+        res[name] = {"repeat": summarise(change.mean(axis=1)), "repeat_by_arena": change.mean().to_dict(),
+                     "weeks_between": float(weeks.to_numpy().mean()),
+                     "same_mice_unadjusted": {k: summarise(raw[k]) for k in raw},
+                     "adjusted": {k: summarise(v) for k, v in contrasts(adj).items()},
+                     "graded_short_gap": summarise(contrasts(wide.loc["r2"])["graded"][gap <= MAX_GAP_DAYS])}
+    return res
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", type=Path, required=True)
@@ -149,6 +176,7 @@ def main(argv: list[str] | None = None) -> None:
                 occ[lv][r, m, s.arena] = x[lv].value_counts(normalize=True)
                 if r == "r1":
                     bouts[lv].append(bouts_of(x, lv).assign(mouse=m))
+    start = pd.to_datetime(ses.set_index(["round", "mouse", "arena"])["start"])
     res = {"model": voc["model"], "V": voc["V"], "n_kinematic": voc["n_used"]["kinematic"]}
     for lv in LEVELS:
         o = pd.DataFrame(occ[lv]).T.fillna(0.0).sort_index(axis=1)
@@ -160,7 +188,8 @@ def main(argv: list[str] | None = None) -> None:
         known = cls.dropna(subset=["effort"])
         res[lv] = {"classes": cls["terrain"].value_counts().to_dict(),
                    "cramers_v": cramers_v(known["terrain"], known["effort"]),
-                   "tba_rank_rho_min_mouse": eff.attrs["rank_rho_min"], **tests(o, cls, list(ARENAS))}
+                   "tba_rank_rho_min_mouse": eff.attrs["rank_rho_min"], **tests(o, cls, list(ARENAS)),
+                   "time_checks": time_checks(o, cls, start)}
     (out / "tests.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 

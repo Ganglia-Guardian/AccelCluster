@@ -74,7 +74,8 @@ Neighbour steps: hexagon row offset not checked, but both possible offsets agree
   and a sex check. The arena proposal (v56) describes C57BL/6J, both sexes, from ~8 weeks, but as a plan, not a record of these mice.
 - 011625_4 round-2 open: the board was off from minute 7.6 of the last 1 h part (folder "only 8mins with accelerometer ON"). The 3 h
   part recorded first that day is normal, so the first hour is usable.
-- Still open: why the arena order was fixed; any recordings in another order.
+- Arena order: the group did one arena at a time (1-2 weeks each), then moved on. Checks: SPEC amendment 2.
+- Still open: whether the 2024 reverse-order recordings exist.
 - Documents found (copies in `data/paper1-docs/`): TBA effort-class note v2, combined manuscript package 04-27, arena proposal v56,
   Paper 2 plan. Not found: Manuscript Preparation Plan v7, Sequencing SOP v2/v3, "3D arena design and experimental details".
 - Later: a person to name motifs from blinded clips.
