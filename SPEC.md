@@ -312,3 +312,21 @@ primary tests, for both shares (`time_checks` in `scripts/paper1_composition.py`
   the smallest two-sided p is 2/128 = 0.016, so effect sizes with and without the correction are compared in the same mice.
 - *Graded trend without the August mice.* Five round-2 mice had high 3D only in August (58-61 days after low, the others 20-28; likely
   a break of the student recorders, not confirmed). The low-to-high slope is repeated without mice whose gap exceeds 42 days.
+
+**Amendment 3 (2027-01-01, approved by the user, before any round-2 height was computed).** The occupancy rule (4) found no volumetric motif, and
+can't: climbing is ~2% of 3D time and its motifs are common on flat ground (LABNOTES, positive control). Climbing and descending motifs are therefore
+defined by what the surface does under the mouse. Round 1 fixes everything below; round 2 is tested once. Code: `scripts/paper1_climb.py`.
+- **Definitions.** Climb / descent = surface height under the mouse changes by >= 70 mm in 0.93 s (99.9th percentile of tracker error alone), the
+  mouse moves >= 51 px (one hexagon), and the height is steady (range <= 40 mm) over the second before and after. Level = <= 10 mm.
+  Each event window is paired with the level window of the same recording closest in path length (within 10%).
+- **Motifs, fixed on round 1:** climbing = kinematic motif 10, descending = kinematic motif 8. No other motif is tested.
+- **Primary family** (one value per mouse, exact two-sided sign-flip, BH over the three): (a) log2 share of motif 10 in climbs over matched level;
+  (b) the same for motif 8 in descents; (c) graded climbing: log2(1 + climbs and descents per hour of known height), (high - low) / 2, first 60 min.
+  Mice need >= 20 pairs for (a) and (b).
+- **Reported next to it:** the same three in the animals the dictionary has never seen (011625_5, _6, 011725_8, _9, 020625_18, 022825_22; n = 6, smallest
+  p 0.031); (c) without mice whose low-high gap exceeds 42 days, over whole sessions, and per minute of locomotion; AUC per mouse of classifiers fitted
+  on round 1 and applied unchanged.
+- **Session quality, decided before motifs are looked at:** overhead camera refit with median error <= 4 px (the tracker's own error); tracker
+  offset = the arena's median over round-2 sessions, and sessions more than 10 px from it are excluded.
+- **What (c) can't show.** The arenas differ in how much there is to climb, so (c) says that mice use the height they are given, not that they
+  prefer it, and it can't be separated from arena order (7).
