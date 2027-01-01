@@ -949,3 +949,37 @@ time because the removed data renumbers them; output in `compare-imuoff/`):
 **Reading.** Either terrain changes little that a head IMU can see, or these motifs don't separate climbing from walking (cf. arena
 classification 0.28 vs chance 0.2, iteration 4i). A positive control has to decide: find climbing on video (position on the height map),
 then ask whether any motif marks it. No rule changes before that.
+
+## Paper 1: positive control, do motifs mark climbing? Yes (2026-12-31, `ac-out/paper1/climb/`)
+
+Exploratory; round 1 only (8 mice, three 3D arenas, full recordings). Round 2 untouched.
+
+**Height under the mouse.** Overhead camera refitted per session to the as-built models (`camera.py`; SIFT, median error 1.2-2.5 px, ~2-4 mm).
+Tracker coordinates are in a cropped region: add (444.2, 79.9) px for low/medium, (275.4, 6.7) for high; scale 1:1, lag <= 1 frame, error ~4 px
+(`offset.py`). Height known for 94% of 1.13M windows (4 parts have no tracker file).
+**Climb** = surface height changes >= 70 mm in 0.93 s (the 99.9th percentile of what tracker error alone gives). Strict version (`strict.py`): also
+>= 1 hexagon of travel and a stable height for 1 s before and after, so a rear against a column doesn't count; 1:1 matched to level movement on path
+length, same recording. 2,979 climbs, 1,832 descents.
+
+| | climb / descent | matched level | mice | p (max-t) |
+|---|---|---|---|---|
+| kinematic motif 10, climbing | 53% | 21% | 8/8 | 0.008 |
+| kinematic motif 8, descending | 32% | 5% | 8/8 | 0.008 |
+
+Leave-one-mouse-out AUC (strict; path length alone 0.50, 0.50, 0.43):
+| | climb vs level | descent vs level | climb vs descent |
+|---|---|---|---|
+| 15 motifs (+-0.9 s) | 0.81 | 0.87 | 0.96 |
+| IMU kinematics | 0.90 | 0.92 | 0.98 |
+
+**Blind video check** (side cameras, 8 mice, medium/high arenas; one rater, Claude): 49 of 65 agree (75%, chance 33%); of 43 climbs/descents 32 right,
+10 rated level, 1 reversed. A first round (44%) is void: side-camera frame numbers were used as overhead ones (`round1-misaligned/`).
+**Side cameras drop frames** (~67 per 4 h, steadily) and two mice were filmed at 60 fps: side frame = overhead frame x (side frames / overhead
+rows) (`sidesync.py`). The MitoPark side views of 2026-12-25 have matching counts, except camera 5 of 042025_2mp, 042025_3mp, 042425_2lc (~4% short).
+
+**Why no motif came out as volumetric.** The same motifs are common on flat ground (motif 10: 19-21% of time in all five arenas), probably as
+head-up and head-down postures (not checked). Climbs fill ~1.1% of 3D time and descents ~1.0%, and only ~3% of motif 10's time in 3D is a climb. Climbing can therefore
+shift a motif's share of time by ~0.3 points, against a between-mouse SD of 4-6 points. Share of time can't show it, with any number of mice we have.
+
+**Reading.** The IMU and the dictionary do see climbing. The occupancy definition of "volumetric" is what fails. Proposed (needs the user's OK and a SPEC
+amendment before round 2 is opened): define climbing and descending motifs by what the surface does under the mouse, in round 1; test them in round 2.
