@@ -330,3 +330,17 @@ defined by what the surface does under the mouse. Round 1 fixes everything below
   offset = the arena's median over round-2 sessions, and sessions more than 10 px from it are excluded.
 - **What (c) can't show.** The arenas differ in how much there is to climb, so (c) says that mice use the height they are given, not that they
   prefer it, and it can't be separated from arena order (7).
+
+**Amendment 4 (2027-01-01, requested by the user, before the detector was run on round 2).** Motif 10 marks climbing but also every raised head: as a climb
+finder it fires ~350-450 times per hour on flat ground. Climbs are therefore also detected from the IMU alone, which makes flat and 3D arenas comparable and
+replaces the undefined primary test (6). Code: `scripts/paper1_imu_features.py`, `scripts/paper1_detector.py`. Developed on round 1 only.
+- **Features:** the 8 window kinematics plus 39 from the raw signal (signed rotation, vertical / forward / lateral acceleration, step rhythm, jerk, tilt
+  change), as differences from the median of the session's *moving* windows (gyro-y SD > 5 deg/s, amendment 1). No magnetometer: it encodes place.
+- **Detector:** boosted trees, one for climbs and one for descents, trained on all round-1 mice inside the 3D arenas only, labels = surface height (amendment 3).
+  The height labels teach it what a climb is; the dictionary and the normalisation stay unsupervised.
+- **Threshold:** the score that flat arenas exceed for 5 windows per hour, measured in round-1 mice the detector wasn't trained on. Flat ground has nothing to
+  climb (except walls), so this fixes the false-alarm rate. At 5 per hour about half of the climbs are still found.
+- **Primary family** (climbs; log2(1 + detections per hour), first 60 min, one value per mouse, exact two-sided sign-flip, BH over the three): (a) 3D mean minus flat
+  mean; (b) area control, (3D - large flat) - (large flat - small flat); (c) (high - low) / 2. Predicted: all positive. Descents: same family, secondary.
+- **Reported next to it:** the 6 animals not in round 1; (c) without gaps > 42 days; recall and precision against the surface height in round 2.
+- **Limit.** Trained on 3D and applied to flat, so a detection on flat ground is "looks like a climb", which includes rears against a wall.
