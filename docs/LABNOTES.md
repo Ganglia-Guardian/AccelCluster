@@ -983,3 +983,54 @@ shift a motif's share of time by ~0.3 points, against a between-mouse SD of 4-6 
 
 **Reading.** The IMU and the dictionary do see climbing. The occupancy definition of "volumetric" is what fails. Proposed (needs the user's OK and a SPEC
 amendment before round 2 is opened): define climbing and descending motifs by what the surface does under the mouse, in round 1; test them in round 2.
+
+## Paper 1: climbing confirmed in round 2, and told apart from raised heads (2027-01-01)
+
+**Amendment 3, frozen test (commit 6276e1b, `ac-out/paper1/climb/r2/test.json`).** 13 mice, 39 terrain sessions, all pass the quality rule (camera error <= 2.4 px,
+tracker offset within 4.3 px of the arena median; it couldn't be measured in 011725_10 low, hardly any movement, so the median was used). In round 2 the tracker region
+is the same in all arenas, (275.5, 6) px.
+
+| round 2 | mean | mice | q | 6 new animals |
+|---|---|---|---|---|
+| motif 10 in climbs vs matched level | 50% vs 19% | 12/13 | 0.006 | 5/6, p 0.22 |
+| motif 8 in descents vs matched level | 41% vs 10% | 13/13 | 0.0004 | 6/6, p 0.031 |
+| graded climbing, low to high | 14, 64, 69 per h (medians) | 13/13 | 0.0004 | 6/6, p 0.031 |
+
+- The step is from low to medium; medium and high are alike. Holds without the August mice (8/8, p 0.008) and per minute of locomotion (13/13).
+- Round-1 classifiers applied unchanged: motifs 0.76 / 0.88 / 0.98 (climb, descent, climb vs descent), IMU 0.93 / 0.95 / 1.00.
+- **The exception is the sensor, not the mouse.** 020625_18 walks with g_z +0.33 (others -0.1 to -0.8): its sensor sits tilted, so motif 8 covers 66% of its level
+  movement. Motif classifier 0.44, session-relative IMU classifier 0.95. Motifs depend on how the sensor sits; features relative to the session don't.
+
+**Climbing vs raised head (round 1, `ac-out/paper1/disamb/`).** In 3D, 49% of motif-10 windows have < 10 px (~2 cm) of travel in 0.93 s. Motif 10 as a climb finder: 82% of climbs found,
+20% of detections right, ~350-450 detections per hour on flat. 39 new features from the raw signal (amendment 4). Within motif 10, leave-one-mouse-out AUC
+(first version of the normalisation, see below): climb vs active head raise 0.67 (motifs), 0.87 (old 8 values), 0.92 (extended); vs walking head-up 0.67, 0.77, 0.83.
+Main cue: rhythmic vertical acceleration, 2-20 Hz.
+- *Normalisation:* the plain session median fails when a mouse mostly rests (the median is then "asleep"). Median of moving windows instead.
+- *Unsupervised split of motif 10* (k-means): 3 sub-states agree between halves of the mice (ARI 0.78): resting, calm, brisk. Brisk holds 84% of the climbs but is
+  just as common on flat ground (51-55%), so splitting motif 10 doesn't isolate climbing.
+- *Detector, round 1, unseen mice, 5 false windows per flat hour:* old 8 values find 15% of climbs, extended 49%, 85-90% right.
+
+**Amendment 4, frozen test (commit d1bb7f6, `round2.json`).** First hour, 13 mice; mean detected climbs per hour: small flat 9, large flat 7, low 23, medium 56, high 55.
+
+| climbs, log2(1 + per hour) | mean | mice | q | 6 new animals |
+|---|---|---|---|---|
+| 3D minus flat | +3.2 | 13/13 | 0.0007 | 6/6, p 0.031 |
+| beyond arena size | +4.5 | 12/13 | 0.0007 | 5/6, p 0.062 |
+| low to high, per step | +0.55 | 11/13 | 0.002 | 5/6, p 0.062 |
+
+- Against the surface height: 52% of climbs found, 86% of detections right (round 1: 49%, 85%).
+- Descents (secondary): 3D minus flat +3.2 (13/13, q 0.0007), beyond area 9/13 (q 0.017), no graded trend (q 0.65); 60% right, and more false alarms on flat than in
+  round 1 (28-39 vs 7 per hour). Weaker than climbs.
+- 011725_9 has 61 detections per hour on the large flat field. Not explained.
+- Terrain can't be separated from arena order (always small, large, low, medium, high).
+- *Not just more movement* (post hoc, `movecheck.py`): per hour of tracked locomotion, medians 10, 2, 41, 108, 101 (small, large, low, medium, high); 3D minus flat 11/13,
+  p 0.001; beyond area 12/13, p 0.0005; graded 12/13, p 0.002. Time in locomotion is the same on the large field (54%) as in 3D (46-53%).
+
+**What motif 10 is on flat ground (round 1 video, `video.py`; 74 of 96 blind side clips visible, one rater, Claude).** Of 35 clear motif-10 clips: 8 upright (rear or reaching up a
+wall), 8 head up in place, 12 other stationary (crouching, turning, grooming), 7 walking. So a mixed bag, not one posture. The detector's false alarms: 14 of 20 clear clips are
+walking or running, 2 upright, so the remaining error is vigorous locomotion, not rears (the "walls" caveat in amendment 4 matters little). Seen from above
+(`gh` camera, 1,427 samples, 67% measured), mice aren't shorter during motif 10 than during motif 1, and are longer (stretched, x1.2) at false alarms.
+The motif-1 clips meant as a walking reference were mostly stationary turning, so they aren't a walking reference.
+
+**Next candidates.** (1) Side-view pose tracking to label head raise, rear, climb and peer-down directly. (2) Separate motifs that don't depend on the sensor's tilt:
+refit on session-relative extended features. (3) A second human rater.
