@@ -344,3 +344,21 @@ replaces the undefined primary test (6). Code: `scripts/paper1_imu_features.py`,
   mean; (b) area control, (3D - large flat) - (large flat - small flat); (c) (high - low) / 2. Predicted: all positive. Descents: same family, secondary.
 - **Reported next to it:** the 6 animals not in round 1; (c) without gaps > 42 days; recall and precision against the surface height in round 2.
 - **Limit.** Trained on 3D and applied to flat, so a detection on flat ground is "looks like a climb", which includes rears against a wall.
+
+**Amendment 5 (2027-01-01, approved by the user, before the refit was run). A dictionary that doesn't depend on how the sensor sits.** The dictionary of rule 3
+reads the sensor's axes directly. Its tilt differs between mice (moving-window medians from -43 to -4 deg, SD 14), and in 020625_18 that turned walking into
+a "descending" motif. Round 1 only; round 2 isn't labelled or looked at in this step. Code: `scripts/paper1_refit.py`, `hmm_features` in `methods.py`.
+- **Features:** the 39 of amendment 4. Turning the signal by 20 deg about the lateral axis changes none of them (the 8 old window values change by up to 0.45 SD), so all
+  39 are used and the old 8, which they repeat, are not. No feature is chosen by what it says about climbing. Each is the difference from the median of the session's
+  moving windows, clipped to the 0.1 and 99.9 percentiles of the fitted windows (single windows reach 29 SD).
+- **Everything else as in rule 3:** same fitting windows, split halves, K, seeds, kappa, restarts, PCA to 99% of the variance, and the same selection of K*, levels and
+  vocabulary. So any difference comes from the features. No height, arena or position enters the fit.
+- **It replaces the old dictionary only if all three hold on round 1**, old against new, one value per mouse, exact two-sided sign-flip (8 mice):
+  1. *Reproducible:* split-half ARI at the new kinematic n* is at least the old one's minus one SE (0.78 - 0.03).
+  2. *Independent of the sensor:* ARI between the motifs of a mouse before and after turning its signal by 14 deg (the SD between mice) about the lateral axis is higher,
+     p < 0.05. Expected by construction; it shows how much the old motifs moved. Turns about the other two axes are reported, not tested: there the new features aren't exact.
+  3. *Separates climbing from a raised head:* leave-one-mouse-out AUC of the motifs (+-0.9 s, logistic) is higher, p < 0.05, for climbs (amendment 3) against raised heads in
+     place: level ground, moving, < 10 px of travel, same recording, head tilt within 5 deg of the climb's. This doesn't use the old motif 10, which would favour one side.
+- **If it is adopted**, labels, classes and the climbing and descending motifs are defined again on round 1, and round 2 needs its own amendment before it is
+  labelled. Round 2 has been used for climbing, so climbing with the new motifs can't be called a fresh confirmation. The tests of amendments 3 and 4 stand as they are.
+  **If not**, the old dictionary stays and the reason is reported. No second try with other features without a new amendment.

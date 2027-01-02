@@ -102,6 +102,14 @@ class Dataset:
         """Window histograms in emd (cumulative) space, rows aligned with ``windows``."""
         return cdf_transform(np.load(self.out / "hist.npy"), self.bin_counts)
 
+    @cached_property
+    def window_features(self) -> np.ndarray:
+        """``features.parquet`` (optional, for ``hmm_features``), rows aligned with ``windows``."""
+        f = pd.read_parquet(self.out / "features.parquet")
+        if not np.array_equal(f["window"].to_numpy(), self.windows["window"].to_numpy()):
+            raise ValueError(f"{self.out}: features.parquet doesn't match windows.parquet")
+        return f.drop(columns="window").to_numpy(np.float32)
+
     def mouse_of(self, part_id: str) -> str:
         """Animal of a part: the leading ``<6 digits>_<n>`` of its recording name (e.g. 021125_20, 030926_f6)."""
         m = re.match(r"\d{6}_[a-z]?\d+", part_id)
@@ -195,3 +203,7 @@ class CohortDataset(Dataset):
     @cached_property
     def window_cdf(self) -> np.ndarray:
         return np.vstack([d.window_cdf for d in self.members])
+
+    @cached_property
+    def window_features(self) -> np.ndarray:
+        return np.vstack([d.window_features for d in self.members])

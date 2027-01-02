@@ -272,7 +272,25 @@ class HMMWindows(Method):
         return arg, ll, res
 
 
-METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, APKnn, HMMWindows)}
+class HMMFeatures(HMMWindows):
+    """The same HMM on the features of ``features.parquet`` instead of window histograms.
+
+    Each feature is clipped to the ``clip_q`` and ``1 - clip_q`` quantiles of the fitted windows (default 0.001), so a
+    few extreme windows can't get a state of their own; histograms are bounded and didn't need it.
+    """
+
+    name = "hmm_features"
+
+    def fit(self, ds: Dataset, seed: int = 0) -> None:
+        q = self.cfg.get("clip_q", 0.001)
+        self.bounds = np.quantile(ds.window_features, [q, 1 - q], axis=0)
+        super().fit(ds, seed)
+
+    def _features(self, ds: Dataset) -> np.ndarray:
+        return np.clip(ds.window_features, *self.bounds)
+
+
+METHODS: dict[str, type[Method]] = {m.name: m for m in (APExact, APClara, APKnn, HMMWindows, HMMFeatures)}
 
 
 def make_method(cfg: dict) -> Method:
