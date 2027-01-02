@@ -1034,3 +1034,34 @@ The motif-1 clips meant as a walking reference were mostly stationary turning, s
 
 **Next candidates.** (1) Side-view pose tracking to label head raise, rear, climb and peer-down directly. (2) Separate motifs that don't depend on the sensor's tilt:
 refit on session-relative extended features. (3) A second human rater.
+
+## Paper 1: refit on sensor-independent features. Not adopted by its rule, but its fine states find climbing unaided (2027-01-02)
+
+Amendment 5 (rule 91abac0, evaluation f69a25c; `ac-out/paper1/fit_rel/resolution/rel/`, `ac-out/paper1/rel/test.json`). Round 1 only, 42 fits, 3.2 h with 16 workers. Round 2 not labelled.
+
+**Decision: the old dictionary stays.** Two of the conditions fail.
+| criterion | old | new | |
+|---|---|---|---|
+| split-half ARI at kinematic n* | 0.78 at 14 groups | 0.94 at **2** groups | too coarse: fails the minimum of 7 |
+| same motifs after a 14 deg tilt (ARI) | 0.40 | 1.00 | 8/8, p 0.008, passes |
+| climb vs raised head, same posture (AUC, kinematic motifs) | 0.66 | 0.52 | 0/8, fails |
+
+- At 14 groups the new ARI is 0.44. K* 24 (0.52; old 16, 0.65). So the whole partition is less reproducible, and the kinematic grouping only separates two broad classes.
+- The guard on the number of groups was added after a throwaway smoke model showed the hole, before any fit result (SPEC). Criterion 3 fails without it, so it didn't decide the outcome.
+
+**The old motifs depend on the sensor more than we knew.** A 14 deg tilt, the SD between mice, leaves ARI 0.40 (15 motifs) and 0.22 (37 states). Comparisons between mice with the old
+dictionary carry this; comparisons within a mouse do only as far as the sensor sits the same in every session.
+
+**Exploratory, after the decision** (`rel/dev/explore.py`, `state9.py`; round 1, so the states were picked and described on the same mice).
+- *Fine states separate climbing much better.* Same AUC with the vocabulary states: 0.91 (23 states) against 0.78 (37), 8/8 mice, p 0.008.
+- *One state is climbing.* State 9 (model K 48, seed 1): 19% of climb windows, 0.2% of moving level windows, 15-24% and 0.1-0.5% in every one of the 8 mice. Split-half Jaccard 0.81. No height, arena or
+  label was used to make it. 55% of climbs have it within 0.6 s and 67% of its bouts rise >= 50 mm within 0.6 s (trained detector on unseen round-1 mice: 49% and 85%, at a threshold set from flat arenas).
+- *Not one lucky fit.* All 24 half-models with K >= 48 have a state with >= 5% of the climbs at >= 20 times its share of level movement; none of the 42 old ones has (best K: median 7 times).
+- Bouts per hour, whole sessions, means: small flat 7, large flat 16, low 60, medium 101, high 103. 3D minus flat 8/8, p 0.008; beyond arena size 6/8, p 0.18; low to high 6/8, p 0.24.
+- *Mice look more alike.* Composition differs between mice by 10% of moving time (old 26%), no state belongs mostly to one mouse (old 5 of 37). Partly because there are fewer states.
+
+**Reading.** The features are right and the level was wrong. Climbing is rare, so it is a small, sharp state; merging states that are kinematically close buries it, and a criterion averaged over
+all time (ARI) can't see it. Clusterwise stability (the vocabulary rule, J >= 0.6) is the level that fits. That is a conclusion from these results, so it needs its own rule before round 2.
+
+**Next candidate.** Amendment 6: the new vocabulary's 23 states as the motif level, state 9 = climbing, fixed on round 1, then labelled and tested once on round 2. Round 2 has confirmed climbing
+by other means (amendments 3 and 4), so this would test the motif, not the behaviour.

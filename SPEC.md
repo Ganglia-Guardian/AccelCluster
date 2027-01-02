@@ -364,3 +364,4 @@ a "descending" motif. Round 1 only; round 2 isn't labelled or looked at in this 
 - **If it is adopted**, labels, classes and the climbing and descending motifs are defined again on round 1, and round 2 needs its own amendment before it is
   labelled. Round 2 has been used for climbing, so climbing with the new motifs can't be called a fresh confirmation. The tests of amendments 3 and 4 stand as they are.
   **If not**, the old dictionary stays and the reason is reported. No second try with other features without a new amendment.
+- **Outcome (2027-01-02): not adopted.** n* = 2, and criterion 3 fails (AUC 0.52 against 0.66); criterion 2 holds. LABNOTES, last section.
