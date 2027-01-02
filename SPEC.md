@@ -354,7 +354,9 @@ a "descending" motif. Round 1 only; round 2 isn't labelled or looked at in this 
 - **Everything else as in rule 3:** same fitting windows, split halves, K, seeds, kappa, restarts, PCA to 99% of the variance, and the same selection of K*, levels and
   vocabulary. So any difference comes from the features. No height, arena or position enters the fit.
 - **It replaces the old dictionary only if all three hold on round 1**, old against new, one value per mouse, exact two-sided sign-flip (8 mice):
-  1. *Reproducible:* split-half ARI at the new kinematic n* is at least the old one's minus one SE (0.78 - 0.03).
+  1. *Reproducible:* split-half ARI at the new kinematic n* is at least the old one's minus one SE (0.78 - 0.03), and that
+     n* is at least half the old one (7 of 14). The second part was added 2027-01-01 while the fit was running, before any of its results: a throwaway test model (K 8, 15
+     iterations) showed that 3 broad groups would pass all three criteria without being a motif dictionary.
   2. *Independent of the sensor:* ARI between the motifs of a mouse before and after turning its signal by 14 deg (the SD between mice) about the lateral axis is higher,
      p < 0.05. Expected by construction; it shows how much the old motifs moved. Turns about the other two axes are reported, not tested: there the new features aren't exact.
   3. *Separates climbing from a raised head:* leave-one-mouse-out AUC of the motifs (+-0.9 s, logistic) is higher, p < 0.05, for climbs (amendment 3) against raised heads in

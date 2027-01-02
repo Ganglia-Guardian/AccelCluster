@@ -44,11 +44,12 @@ def test_posture_pairs_match_tilt_within_a_recording():
 
 def test_decision_needs_all_three():
     good, bad = {"mean": 0.1, "p": 0.01}, {"mean": 0.1, "p": 0.06}
-    old = {"mean": 0.78, "se": 0.03}
-    assert all(decide(old, {"mean": 0.76}, good, good).values())
-    assert not decide(old, {"mean": 0.74}, good, good)["stable"]
-    assert not decide(old, {"mean": 0.8}, bad, good)["tilt"]
-    assert not decide(old, {"mean": 0.8}, good, {"mean": -0.1, "p": 0.01})["climb"]
+    old = {"mean": 0.78, "se": 0.03, "n_star": 14}
+    assert all(decide(old, {"mean": 0.76, "n_star": 7}, good, good).values())
+    assert not decide(old, {"mean": 0.74, "n_star": 14}, good, good)["stable"]
+    assert not decide(old, {"mean": 0.8, "n_star": 3}, good, good)["detail"]
+    assert not decide(old, {"mean": 0.8, "n_star": 14}, bad, good)["tilt"]
+    assert not decide(old, {"mean": 0.8, "n_star": 14}, good, {"mean": -0.1, "p": 0.01})["climb"]
 
 
 class Toy:

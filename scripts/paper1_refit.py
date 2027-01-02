@@ -2,6 +2,7 @@
 Round 1 only.
 
     python scripts/paper1_refit.py prepare  --root /work/ac-out/paper1                # before the fit
+    python scripts/paper1_refit.py turn     --root /work/ac-out/paper1                # inputs of criterion 2
     python scripts/paper1_refit.py evaluate --root /work/ac-out/paper1 --out <json>   # old against new dictionary
 
 prepare: the 39 features of ``paper1_imu_features.py`` as differences from the median of the session's moving windows ->
@@ -67,49 +68,82 @@ def prepare_mouse(mouse: str, root: Path) -> tuple[str, int]:
     return mouse, n
 
 
+def turn_part(job: tuple[str, str], root: Path) -> dict[str, pd.DataFrame]:
+    """One part with its signal turned by ``TILT_DEG`` about each axis ("0" = not turned, to check the code): the old
+    histograms of the fitting windows, and the new features of every window (their reference is the whole session)."""
+    from paper1_imu_features import imu_features
+    from scipy.spatial.transform import Rotation
+
+    from accelcluster.features import ProcessingOptions, features, window_histograms
+
+    mouse, part_id = job
+    ds = Dataset(root / "r1" / mouse)
+    w = ds.windows[ds.windows["part_id"] == part_id]
+    used = pd.read_parquet(root / "fit" / mouse / "windows.parquet", columns=["window"])["window"]
+    fit = w["window"].isin(used).to_numpy()
+    t, raw = next(p for p in ds.parts if p.part_id == part_id).motion()
+    start, out = np.searchsorted(t, w["t_start"].to_numpy()), {}
+    for axis in ("0", "x", "y", "z"):
+        turn = np.zeros(3) if axis == "0" else np.radians(TILT_DEG) * np.eye(3)["xyz".index(axis)]
+        rot = Rotation.from_rotvec(turn).as_matrix()
+        if fit.any():
+            h = window_histograms(features(raw, ProcessingOptions(), rotation=rot), start[fit])
+            out[f"old_{axis}"] = pd.DataFrame(h, index=w["window"][fit]).rename(columns=str)
+        x = imu_features(np.column_stack([raw[:, :3] @ rot.T, raw[:, 3:6] @ rot.T]), start)
+        out[f"new_{axis}"] = x.set_axis(w["window"]).assign(recording=w["recording"].to_numpy())
+    return out
+
+
+def turn(root: Path, jobs: int) -> None:
+    """Writes ``rel/turned/<mouse>_<old|new>_<axis>.parquet``, rows = the fitting windows."""
+    todo, out = [], root / "rel" / "turned"
+    out.mkdir(parents=True, exist_ok=True)
+    for mouse in sorted(p.stem for p in (root / "disamb" / "r1").glob("*.parquet")):
+        done = pd.read_parquet(root / "disamb" / "r1" / f"{mouse}.parquet", columns=["window"])["window"]
+        w = pd.read_parquet(root / "r1" / mouse / "windows.parquet", columns=["window", "part_id"])
+        todo += [(mouse, p) for p in w.loc[w["window"].isin(done), "part_id"].unique()]
+    with ProcessPoolExecutor(jobs) as ex:
+        parts = list(ex.map(partial(turn_part, root=root), todo))
+    for mouse in sorted({m for m, _ in todo}):
+        used = pd.read_parquet(root / "fit" / mouse / "windows.parquet", columns=["window"])["window"]
+        gyro = pd.read_parquet(root / "r1" / mouse / "kinematics.parquet", columns=["window", "gyro_y_sd"])
+        for name in (f"{k}_{a}" for k in RUNS for a in "0xyz"):
+            x = pd.concat([p[name] for (m, _), p in zip(todo, parts, strict=True) if m == mouse and name in p])
+            if name.startswith("new"):
+                active = gyro.set_index("window")["gyro_y_sd"].loc[x.index].to_numpy() > ACTIVE_DPS
+                x = relative(x.drop(columns="recording"), active, x["recording"].to_numpy())
+            x.loc[used].to_parquet(out / f"{mouse}_{name}.parquet")
+        print(mouse, flush=True)
+
+
 class Turned(Dataset):
-    """The fitting windows of one mouse as if the sensor sat ``degrees`` further about one of its axes."""
+    """One mouse's fitting windows with the inputs of ``turn``."""
 
-    def __init__(self, fit_dir: Path, root: Path, axis: int, degrees: float, kind: str):
-        from paper1_imu_features import imu_features
-        from scipy.spatial.transform import Rotation
-
+    def __init__(self, root: Path, mouse: str, kind: str, axis: str):
         from accelcluster.distance import cdf_transform
-        from accelcluster.features import ProcessingOptions, features, window_histograms
 
-        super().__init__(fit_dir)
-        rot = Rotation.from_rotvec(np.radians(degrees) * np.eye(3)[axis]).as_matrix()
-        w, out = self.windows, []
-        for p in self.parts:
-            k = w["part_id"] == p.part_id
-            t, raw = p.motion()
-            start = np.searchsorted(t, w.loc[k, "t_start"].to_numpy())
-            if kind == "old":
-                x = pd.DataFrame(window_histograms(features(raw, ProcessingOptions(), rotation=rot), start))
-            else:
-                turned = np.column_stack([raw[:, :3] @ rot.T, raw[:, 3:6] @ rot.T])
-                x = imu_features(turned, start)
-            out.append(x.set_axis(w.index[k]))
-        x = pd.concat(out).loc[w.index]
+        super().__init__(root / RUNS[kind][0] / mouse)
+        x = pd.read_parquet(root / "rel" / "turned" / f"{mouse}_{kind}_{axis}.parquet")
+        if not np.array_equal(x.index.to_numpy(), self.windows["window"].to_numpy()):
+            raise ValueError(f"{mouse}: turned windows don't match the fitting windows")
         if kind == "old":
             self.__dict__["window_cdf"] = cdf_transform(x.to_numpy(), self.bin_counts)
-        else:  # reference again from the turned signal: same moving windows, from the fitting stretches of each session
-            kin = pd.read_parquet(root / "r1" / fit_dir.name / "kinematics.parquet", columns=["window", "gyro_y_sd"])
-            active = kin.set_index("window")["gyro_y_sd"].reindex(w["window"]).to_numpy() > ACTIVE_DPS
-            self.__dict__["window_features"] = relative(x, active, w["recording"].to_numpy()).to_numpy()
+        else:
+            self.__dict__["window_features"] = x.to_numpy()
 
 
-def turned_agreement(job: tuple[str, str, str, float], root: Path, vocs: dict) -> dict:
+def turned_agreement(job: tuple[str, str], root: Path, vocs: dict) -> list[dict]:
     """ARI between the motifs of one mouse before and after turning the sensor."""
     from sklearn.metrics import adjusted_rand_score
+    from threadpoolctl import threadpool_limits
 
-    kind, mouse, axis, degrees = job
+    kind, mouse = job
     m = pickle.loads(Path(vocs[kind]["model_path"]).read_bytes())
     kin = np.asarray(vocs[kind]["kin_map"])
-    fit = root / RUNS[kind][0] / mouse
-    a, b = (kin[m.window_labels(Turned(fit, root, "xyz".index(axis), g, kind)) - 1] for g in (0.0, degrees))
-    return {"dict": kind, "mouse": mouse, "axis": axis, "ari": adjusted_rand_score(a, b),
-            "same": float((a == b).mean())}
+    with threadpool_limits(1):
+        lab = {a: kin[m.window_labels(Turned(root, mouse, kind, a)) - 1] for a in "0xyz"}
+    return [{"dict": kind, "mouse": mouse, "axis": a, "ari": adjusted_rand_score(lab["0"], lab[a]),
+             "same": float((lab["0"] == lab[a]).mean())} for a in "xyz"]
 
 
 def posture_pairs(d: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
@@ -168,8 +202,8 @@ def stability(root: Path, kind: str) -> dict:
 
 
 def decide(old: dict, new: dict, tilt: dict, climb: dict) -> dict[str, bool]:
-    """Amendment 5: all three must hold."""
-    return {"stable": new["mean"] >= old["mean"] - old["se"],
+    """Amendment 5: all must hold (``detail`` belongs to the first criterion)."""
+    return {"stable": new["mean"] >= old["mean"] - old["se"], "detail": 2 * new["n_star"] >= old["n_star"],
             "tilt": tilt["mean"] > 0 and tilt["p"] < 0.05,
             "climb": climb["mean"] > 0 and climb["p"] < 0.05}
 
@@ -178,11 +212,12 @@ def evaluate(root: Path, out: Path, jobs: int) -> None:
     mice = sorted(p.stem for p in (root / "climb" / "win").glob("*.parquet"))
     vocs = {k: load_vocabulary(root / fit, run) for k, (fit, run) in RUNS.items()}
     labels = {"old": root / "composition" / "r1", "new": out.parent / "labels_r1"}
-    todo = [(k, m, a, TILT_DEG) for k in RUNS for m in mice for a in "yxz"]
+    todo = [(k, m) for k in RUNS for m in mice]
     with ProcessPoolExecutor(jobs) as ex:
         list(ex.map(label_animal, [str(root / "r1" / m) for m in mice], [vocs["new"]] * len(mice),
                     [str(labels["new"])] * len(mice)))
-        turned = pd.DataFrame(ex.map(partial(turned_agreement, root=root, vocs=vocs), todo))
+        rows = ex.map(partial(turned_agreement, root=root, vocs=vocs), todo)
+        turned = pd.DataFrame([r for part in rows for r in part])
         x = pd.concat(ex.map(partial(climb_table, root=root, labels=labels), mice), ignore_index=True)
         names = [f"{k}_{lv}" for k in RUNS for lv in ("kin", "vocab")]
         cols = [[f"{n}@{k}" for k in LAGS] for n in names]
@@ -205,7 +240,7 @@ def evaluate(root: Path, out: Path, jobs: int) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("step", choices=["prepare", "evaluate"])
+    ap.add_argument("step", choices=["prepare", "turn", "evaluate"])
     ap.add_argument("--root", type=Path, required=True)
     ap.add_argument("--out", type=Path, help="evaluate: result json")
     ap.add_argument("--jobs", type=int, default=8)
@@ -213,6 +248,9 @@ def main(argv: list[str] | None = None) -> None:
     if a.step == "evaluate":
         a.out.parent.mkdir(parents=True, exist_ok=True)
         evaluate(a.root, a.out, a.jobs)
+        return
+    if a.step == "turn":
+        turn(a.root, a.jobs)
         return
     mice = sorted(p.stem for p in (a.root / "disamb" / "r1").glob("*.parquet"))
     with ProcessPoolExecutor(a.jobs) as ex:
